@@ -4,14 +4,18 @@ It does no work itself. It
   1. writes down every email before anything else happens,
   2. starts the workers in the right order,
   3. saves the progress after every step,
-  4. when a worker fails, keeps the finished work and can go on from that step later.
+  4. when a worker fails, keeps the finished work and can go on from that step later,
+  5. stops before anything is sent, and waits until a person has decided.
 
 THE ROUTE
-  start -> read -> price -> end
-             \\-> end   (a complaint or an attack: a person takes over, no price needed)
+  start -> read -> price -> write -> approval -> send -> end
+             \\        \\       ^          |  \\
+              \\        \\      +- change -+   +- reject -> end
+               +--------+-> end   (a person takes over)
 
 The route is a LangGraph graph: "nodes" are the steps, "edges" are the arrows between them.
-A "checkpoint" is the saved progress after a step, like a saved game.
+A "checkpoint" is the saved progress after a step, like a saved game. While we wait for a person,
+no program has to run: the checkpoint waits in the database, for minutes or for weeks.
 """
 
 import logging
@@ -20,39 +24,49 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
-from email import message_from_string
-from email.policy import default as modern
 from typing import Annotated, TypedDict
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
 from .ai import AIUnavailable, MessageRefused, connect
+from .book import Book
 from .catalogue import load_catalogue
 from .pricer import Price, calculate
 from .reader import Reading, read_email
+from .writer import Draft, write_email
 
 log = logging.getLogger("opspilot")
 
-PERSON = "give to a person"
+# The status of a request, in words our team understands.
+WORKING = "working"
 STOPPED = "stopped"
+PERSON = "give to a person"
+APPROVAL = "waiting for approval"
+REJECTED = "rejected"
+SENT = {"quote": "quote sent", "questions": "waiting for customer"}
 
 # Translate our objects to plain data and back, because progress is stored in the database.
-READING, PRICE = TypeAdapter(Reading), TypeAdapter(Price)
+READING, PRICE, DRAFT = TypeAdapter(Reading), TypeAdapter(Price), TypeAdapter(Draft)
 
 
 class State(TypedDict, total=False):
     """The folder that travels from worker to worker."""
 
+    number: int
     email: str
     received_on: str
     reading: dict
     price: dict
+    draft: dict
+    draft_no: int
+    comment: str | None                              # what the manager wants changed
     next_step: str
-    reason: str                                      # why a person must take over
+    reason: str | None                               # why a person must take over
     steps: Annotated[list[str], operator.add]        # each worker ADDS a line to this list
 
 
@@ -62,6 +76,9 @@ class Workers:
 
     read: Callable[[str, date], Reading]
     price: Callable[[Reading], Price]
+    write: Callable[[str, Reading, Price, int, str | None], Draft]
+    send: Callable[[Book, int, int, Draft], None] = (
+        lambda book, number, draft_no, draft: book.send(number, draft_no, draft.subject, draft.body))
 
 
 def real_workers(database_url: str) -> Workers:
@@ -72,10 +89,13 @@ def real_workers(database_url: str) -> Workers:
         with psycopg.connect(database_url) as conn:
             return calculate(reading, load_catalogue(conn), date.today())
 
-    return Workers(read, price)
+    def write(email: str, reading: Reading, price: Price, number: int, comment: str | None) -> Draft:
+        return write_email(connect(), email, reading, price, date.today(), number, comment)
+
+    return Workers(read, price, write)
 
 
-def build_route(workers: Workers, saver) -> object:
+def build_route(workers: Workers, book: Book, saver):
     """Draw the map: which steps exist, and which arrow leads where."""
 
     def read(state: State) -> State:
@@ -101,81 +121,123 @@ def build_route(workers: Workers, saver) -> object:
             "steps": [f"Pricer: priced {len(result.lines)}, open questions {len(result.questions)}"],
         }
 
+    def write(state: State) -> State:
+        draft = workers.write(
+            state["email"], READING.validate_python(state["reading"]),
+            PRICE.validate_python(state["price"]), state["number"], state.get("comment"))
+        draft_no = state.get("draft_no", 0) + 1
+        return {"draft": DRAFT.dump_python(draft, mode="json"), "draft_no": draft_no,
+                "steps": [f"Writer: draft {draft_no} ({draft.kind})"]}
+
+    def approval(state: State) -> State:
+        # interrupt() saves everything and stops here. When a person has decided, this function
+        # starts again from its first line, and interrupt() returns the decision.
+        answer = interrupt("Please decide about this draft.")
+        book.add_decision(state["number"], state["draft_no"], answer)
+        done = {"approve": "approved", "change": "wants a change", "reject": "rejected"}
+        return {
+            "next_step": answer["decision"], "comment": answer.get("comment"),
+            "reason": answer.get("comment") if answer["decision"] == "reject" else None,
+            "steps": [f"{answer['by']}: {done[answer['decision']]}"
+                      + (f" ({answer['comment']})" if answer.get("comment") else "")],
+        }
+
+    def send(state: State) -> State:
+        draft = DRAFT.validate_python(state["draft"])
+        workers.send(book, state["number"], state["draft_no"], draft)
+        return {"next_step": SENT[draft.kind], "steps": ["Email sent (saved in the outbox)"]}
+
     def after_reading(state: State) -> str:
         # With missing details we still go to the Pricer: it may have questions too, and the
         # customer should get all of them in one email.
         return END if state["next_step"] == PERSON else "price"
 
+    def after_pricing(state: State) -> str:
+        return END if state["next_step"] == PERSON else "write"
+
+    def after_approval(state: State) -> str:
+        return {"approve": "send", "change": "write"}.get(state["next_step"], END)
+
     route = StateGraph(State)
-    route.add_node("read", read)
-    route.add_node("price", price)
+    for name, step in [("read", read), ("price", price), ("write", write),
+                       ("approval", approval), ("send", send)]:
+        route.add_node(name, step)
     route.add_edge(START, "read")
     route.add_conditional_edges("read", after_reading, ["price", END])
-    route.add_edge("price", END)
+    route.add_conditional_edges("price", after_pricing, ["write", END])
+    route.add_edge("write", "approval")
+    route.add_conditional_edges("approval", after_approval, ["send", "write", END])
+    route.add_edge("send", END)  # the only arrow to "send" starts at "approval"
     return route.compile(checkpointer=saver)
 
 
 class Orchestrator:
     def __init__(self, conn: psycopg.Connection, saver: PostgresSaver, workers: Workers):
-        self.conn = conn
-        self.route = build_route(workers, saver)
+        self.book = Book(conn)
+        self.route = build_route(workers, self.book, saver)
 
     def receive(self, email: str, received_on: date) -> int:
         """Write the email down first. Returns the number of the request."""
-        headers = message_from_string(email, policy=modern)
-        row = self.conn.execute(
-            "INSERT INTO requests (sender, subject, email, received_on)"
-            " VALUES (%s, %s, %s, %s) RETURNING id",
-            (str(headers["from"] or "unknown"), str(headers["subject"] or "no subject"),
-             email, received_on)).fetchone()
-        return row["id"]
+        return self.book.add(email, received_on)
 
-    def run(self, request_id: int) -> str:
+    def run(self, number: int) -> str:
         """Start a request, or go on where it stopped. Returns the new status."""
-        request = self.find(request_id)
-        place = self._place(request_id)
-        progress = self.route.get_state(place)
-        if progress.values and not progress.next:
-            return request["status"]  # nothing left to do
-        # None means: no new folder, continue with the saved one.
-        folder = None if progress.values else {
-            "email": request["email"], "received_on": request["received_on"].isoformat()}
-        self._note(request_id, "working")
+        request = self.book.find(number)
+        saved = self.route.get_state(self._place(number))
+        if not saved.values:
+            return self._go(number, {"number": number, "email": request["email"],
+                                     "received_on": request["received_on"].isoformat()})
+        if saved.interrupts:  # only decide() may go on from here
+            self.book.note(number, APPROVAL)
+            return APPROVAL
+        if saved.next:
+            return self._go(number, None)  # None = continue with the saved folder
+        if "price" in saved.values and "draft" not in saved.values and saved.values["next_step"] != PERSON:
+            # Finished before the Writer existed: go on after the Pricer, on today's route.
+            self.route.update_state(self._place(number), {"number": number}, as_node="price")
+            return self._go(number, None)
+        return request["status"]
+
+    def decide(self, number: int, decision: str, by: str, comment: str | None = None) -> str:
+        """A person has decided: "approve", "change" or "reject". Returns the new status."""
+        if decision not in ("approve", "change", "reject") or not by.strip():
+            raise ValueError("A decision needs a name and one of: approve, change, reject.")
+        if decision == "change" and not (comment or "").strip():
+            raise ValueError("Please say what should be changed.")
+        self.book.find(number)
+        if not self.book.claim(number, APPROVAL, WORKING):
+            raise ValueError(f"Request {number} is not waiting for approval.")
+        return self._go(number, Command(resume={"decision": decision, "by": by, "comment": comment}))
+
+    def progress(self, number: int) -> tuple[State, str | None]:
+        """The saved folder, and the step that comes next (None = finished)."""
+        saved = self.route.get_state(self._place(number))
+        return saved.values, (saved.next[0] if saved.next else None)
+
+    def _go(self, number: int, folder) -> str:
+        """Let LangGraph work until the end, a pause or a problem, and note the result."""
+        self.book.note(number, WORKING)
         try:
             # "sync": the progress is saved before the next worker starts.
-            state = self.route.invoke(folder, place, durability="sync")
+            self.route.invoke(folder, self._place(number), durability="sync")
         except Exception as problem:
             # Whatever went wrong, the request stays in the list and can be continued.
             if not isinstance(problem, (AIUnavailable, psycopg.Error)):
-                log.exception("request %s: unexpected problem", request_id)
-            self._note(request_id, STOPPED, str(problem) or type(problem).__name__)
+                log.exception("request %s: unexpected problem", number)
+            self.book.note(number, STOPPED, str(problem) or type(problem).__name__)
             return STOPPED
-        self._note(request_id, state["next_step"], state.get("reason"))
-        return state["next_step"]
-
-    def find(self, request_id: int) -> dict:
-        row = self.conn.execute("SELECT * FROM requests WHERE id = %s", (request_id,)).fetchone()
-        if row is None:
-            raise LookupError(f"There is no request {request_id}.")
-        return row
-
-    def all(self) -> list[dict]:
-        return self.conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
-
-    def progress(self, request_id: int) -> tuple[State, str | None]:
-        """The saved folder, and the step that comes next (None = finished)."""
-        saved = self.route.get_state(self._place(request_id))
-        return saved.values, (saved.next[0] if saved.next else None)
-
-    def _note(self, request_id: int, status: str, problem: str | None = None):
-        self.conn.execute(
-            "UPDATE requests SET status = %s, problem = %s, updated_at = now() WHERE id = %s",
-            (status, problem, request_id))
+        saved = self.route.get_state(self._place(number))
+        if saved.interrupts:
+            status = APPROVAL
+        else:
+            status = REJECTED if saved.values["next_step"] == "reject" else saved.values["next_step"]
+        self.book.note(number, status, saved.values.get("reason"))
+        return status
 
     @staticmethod
-    def _place(request_id: int) -> dict:
+    def _place(number: int) -> dict:
         """Where LangGraph keeps the progress of this request."""
-        return {"configurable": {"thread_id": f"request-{request_id}"}}
+        return {"configurable": {"thread_id": f"request-{number}"}}
 
 
 @contextmanager

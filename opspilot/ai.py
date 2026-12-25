@@ -40,8 +40,13 @@ def connect() -> openai.OpenAI:
     return openai.OpenAI(base_url=url, api_key=key, timeout=60, max_retries=0)
 
 
-def ask_for_data(client, instructions: str, text: str, shape: type[Shape]) -> Shape:
-    """Ask the AI to turn text into data. Returns a checked object of the given shape."""
+def ask_for_data(client, instructions: str, text: str, shape: type[Shape],
+                 already_checked: bool = False) -> Shape:
+    """Ask the AI to turn text into data. Returns a checked object of the given shape.
+
+    already_checked: this text passed Sentinel's attack detector in an earlier call, so one more
+    check would only use up our free limit. Sentinel's fixed rules always run.
+    """
     messages = [
         {"role": "system", "content": instructions},
         # The email stays in its own message, apart from our instructions, so Sentinel's
@@ -51,7 +56,8 @@ def ask_for_data(client, instructions: str, text: str, shape: type[Shape]) -> Sh
     problem = ""
     for attempt in (1, 2):
         # The second message is only our own correction; the email was checked the first time.
-        headers = {"x-sentinel-attack-check": "skip"} if attempt == 2 and len(messages) > 2 else {}
+        skip = already_checked or (attempt == 2 and len(messages) > 2)
+        headers = {"x-sentinel-attack-check": "skip"} if skip else {}
         try:
             response = client.chat.completions.create(
                 model="auto",

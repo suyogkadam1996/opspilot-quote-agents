@@ -107,7 +107,7 @@ def check(needs: Needs, email: str, today: date) -> Reading:
             continue
         real.append(item)
         if item.quantity is None:
-            reading.missing.append(f"How many of this do you need: {item.product}?")
+            reading.missing.append(f"How many do you need of this product: {item.product}?")
         elif not _mentions(item.quote, item.product):
             # The product is in the email, but the AI pointed at the wrong sentence.
             reading.to_check.append(

@@ -1,14 +1,17 @@
 """Tests for the Orchestrator, with pretend workers and a real database."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from opspilot.ai import AIUnavailable, MessageRefused
-from opspilot.orchestrator import PRICE, READING, Workers, open_orchestrator
+from opspilot.orchestrator import DRAFT, PRICE, READING, Workers, open_orchestrator
 from opspilot.pricer import calculate
 from opspilot.reader import Item, Needs, Reading
+from opspilot.writer import Draft
 
 TODAY = date(2026, 12, 25)
 EMAIL = (Path(__file__).parent.parent / "data/emails/hotel.txt").read_text(encoding="utf-8")
@@ -41,6 +44,19 @@ class Team:
         self._work("price")
         return calculate(reading, self.catalogue, TODAY)
 
+    def write(self, email, reading, price, number, comment):
+        self._work("write")
+        kind = "quote" if price.next_step == "write the quote" else "questions"
+        return Draft(kind, f"Quote {number}", f"Total {price.total}. {comment or ''}")
+
+    def send(self, book, number, draft_no, draft):
+        self._work("send")
+        book.send(number, draft_no, draft.subject, draft.body)
+
+    @property
+    def workers(self):
+        return Workers(self.read, self.price, self.write, self.send)
+
 
 @pytest.fixture
 def team(catalogue):
@@ -49,23 +65,23 @@ def team(catalogue):
 
 @pytest.fixture
 def office(database_url, team):
-    with open_orchestrator(database_url, Workers(team.read, team.price)) as office:
+    with open_orchestrator(database_url, team.workers) as office:
         yield office
 
 
 def test_all_workers_in_order(office, team):
     number = office.receive(EMAIL, TODAY)
-    assert office.find(number)["status"] == "new"  # written down before any work starts
-    assert office.run(number) == "write the quote"
-    assert team.log == ["read", "price"]
-    assert "Clara Weiss" in office.find(number)["sender"]
+    assert office.book.find(number)["status"] == "new"  # written down before any work starts
+    assert office.run(number) == "waiting for approval"
+    assert team.log == ["read", "price", "write"]
+    assert "Clara Weiss" in office.book.find(number)["sender"]
 
 
 def test_saved_work_comes_back_exactly(office, team, catalogue):
     number = office.receive(EMAIL, TODAY)
     office.run(number)
     folder, waiting_for = office.progress(number)
-    assert waiting_for is None
+    assert waiting_for == "approval"
     assert READING.validate_python(folder["reading"]) == hotel()
     price = PRICE.validate_python(folder["price"])
     assert price == calculate(hotel(), catalogue, TODAY)
@@ -77,15 +93,15 @@ def test_broken_pricer_keeps_the_readers_work(office, team, database_url):
     team.fail["price"] = AIUnavailable("Pricer is down")
     number = office.receive(EMAIL, TODAY)
     assert office.run(number) == "stopped"
-    assert office.find(number)["problem"] == "Pricer is down"
+    assert office.book.find(number)["problem"] == "Pricer is down"
     assert office.progress(number)[1] == "price"
 
     # Later, in a completely new program, with a repaired Pricer.
     team.fail.clear()
-    with open_orchestrator(database_url, Workers(team.read, team.price)) as tomorrow:
-        assert tomorrow.run(number) == "write the quote"
-        assert tomorrow.find(number)["problem"] is None
-    assert team.log == ["read", "price", "price"]
+    with open_orchestrator(database_url, team.workers) as tomorrow:
+        assert tomorrow.run(number) == "waiting for approval"
+        assert tomorrow.book.find(number)["problem"] is None
+    assert team.log == ["read", "price", "price", "write"]
 
 
 def test_broken_reader_can_be_continued(office, team):
@@ -93,15 +109,15 @@ def test_broken_reader_can_be_continued(office, team):
     number = office.receive(EMAIL, TODAY)
     assert office.run(number) == "stopped"
     team.fail.clear()
-    assert office.run(number) == "write the quote"
-    assert team.log == ["read", "read", "price"]
+    assert office.run(number) == "waiting for approval"
+    assert team.log == ["read", "read", "price", "write"]
 
 
 def test_unexpected_problem_does_not_lose_the_request(office, team):
     team.fail["price"] = ZeroDivisionError()
     number = office.receive(EMAIL, TODAY)
     assert office.run(number) == "stopped"
-    assert office.find(number)["problem"] == "ZeroDivisionError"
+    assert office.book.find(number)["problem"] == "ZeroDivisionError"
 
 
 def test_program_killed_in_the_middle(office, team):
@@ -109,17 +125,17 @@ def test_program_killed_in_the_middle(office, team):
     number = office.receive(EMAIL, TODAY)
     with pytest.raises(KeyboardInterrupt):
         office.run(number)
-    assert office.find(number)["status"] == "working"
+    assert office.book.find(number)["status"] == "working"
     team.fail.clear()
-    assert office.run(number) == "write the quote"
-    assert team.log == ["read", "price", "price"]
+    assert office.run(number) == "waiting for approval"
+    assert team.log == ["read", "price", "price", "write"]
 
 
 def test_attack_never_reaches_the_pricer(office, team):
     team.fail["read"] = MessageRefused("possible attack")
     number = office.receive(EMAIL, TODAY)
     assert office.run(number) == "give to a person"
-    assert office.find(number)["problem"] == "possible attack"
+    assert office.book.find(number)["problem"] == "possible attack"
     assert team.log == ["read"]
 
 
@@ -127,30 +143,145 @@ def test_complaint_never_reaches_the_pricer(office, team):
     team.reading = Reading(Needs(is_quote_request=False))
     number = office.receive(EMAIL, TODAY)
     assert office.run(number) == "give to a person"
-    assert office.find(number)["problem"] == "This email is not a request for a price."
+    assert office.book.find(number)["problem"] == "This email is not a request for a price."
     assert team.log == ["read"]
 
 
 def test_missing_details_still_go_to_the_pricer(office, team):
     team.reading.needs.delivery_town = None
     team.reading.missing.append("To which town should we deliver?")
-    assert office.run(office.receive(EMAIL, TODAY)) == "ask the customer"
-    assert team.log == ["read", "price"]
+    number = office.receive(EMAIL, TODAY)
+    assert office.run(number) == "waiting for approval"
+    assert office.progress(number)[0]["draft"]["kind"] == "questions"
+    assert office.decide(number, "approve", "Nina") == "waiting for customer"
+    assert len(office.book.sent(number)) == 1
 
 
 def test_finished_request_is_not_done_again(office, team):
     number = office.receive(EMAIL, TODAY)
     office.run(number)
-    assert office.run(number) == "write the quote"
-    assert team.log == ["read", "price"]
+    assert office.run(number) == "waiting for approval"
+    assert team.log == ["read", "price", "write"]
 
 
 def test_requests_do_not_mix(office, team):
     first, second = office.receive(EMAIL, TODAY), office.receive(EMAIL, TODAY)
     office.run(first)
-    assert office.find(second)["status"] == "new" and office.progress(second)[0] == {}
+    assert office.book.find(second)["status"] == "new" and office.progress(second)[0] == {}
 
 
 def test_unknown_number(office):
     with pytest.raises(LookupError):
         office.run(999_999)
+
+
+# ---- A person decides ----
+
+@pytest.fixture
+def waiting(office):
+    number = office.receive(EMAIL, TODAY)
+    office.run(number)
+    return number
+
+
+def test_nothing_is_sent_before_the_approval(office, team, waiting):
+    office.run(waiting)  # "continue" is not an approval
+    assert office.book.sent(waiting) == [] and "send" not in team.log
+
+
+def test_approved_quote_is_sent_to_the_customer(office, waiting, database_url, team):
+    # Days later, in a new program.
+    with open_orchestrator(database_url, team.workers) as later:
+        assert later.decide(waiting, "approve", "Nina") == "quote sent"
+    [mail] = office.book.sent(waiting)
+    assert mail["recipient"] == "clara.weiss@hotel-seeblick.example"
+    assert "3955.56" in mail["body"]
+    [decision] = office.book.decisions(waiting)
+    assert (decision["decision"], decision["decided_by"]) == ("approve", "Nina")
+
+
+def test_change_means_a_new_draft_and_a_new_decision(office, team, waiting):
+    assert office.decide(waiting, "change", "Nina", "Be friendlier") == "waiting for approval"
+    assert "Be friendlier" in office.progress(waiting)[0]["draft"]["body"]
+    assert office.book.sent(waiting) == []
+    assert office.decide(waiting, "approve", "Nina") == "quote sent"
+    assert team.log == ["read", "price", "write", "write", "send"]  # not read or priced again
+    assert [d["decision"] for d in office.book.decisions(waiting)] == ["change", "approve"]
+    assert [m["draft_no"] for m in office.book.sent(waiting)] == [2]
+
+
+def test_rejected_draft_is_never_sent(office, waiting):
+    assert office.decide(waiting, "reject", "Nina", "Too risky") == "rejected"
+    assert office.book.find(waiting)["problem"] == "Too risky"
+    assert office.run(waiting) == "rejected" and office.book.sent(waiting) == []
+
+
+def test_only_one_decision_per_draft(office, waiting):
+    office.decide(waiting, "reject", "Nina")
+    with pytest.raises(ValueError, match="not waiting"):
+        office.decide(waiting, "approve", "Tom")
+
+
+@pytest.mark.parametrize("decision, by, comment", [
+    ("maybe", "Nina", None), ("approve", " ", None), ("change", "Nina", None)])
+def test_unclear_decisions_change_nothing(office, waiting, decision, by, comment):
+    with pytest.raises(ValueError):
+        office.decide(waiting, decision, by, comment)
+    assert office.book.find(waiting)["status"] == "waiting for approval"
+
+
+def test_broken_sender_keeps_the_approval(office, team, waiting):
+    team.fail["send"] = AIUnavailable("mail server is down")
+    assert office.decide(waiting, "approve", "Nina") == "stopped"
+    team.fail.clear()
+    assert office.run(waiting) == "quote sent"
+    assert len(office.book.sent(waiting)) == 1 and len(office.book.decisions(waiting)) == 1
+
+
+def test_crash_right_after_sending_does_not_send_twice(office, team, waiting):
+    def send_then_crash(book, number, draft_no, draft):
+        book.send(number, draft_no, draft.subject, draft.body)
+        raise ConnectionError("crash")
+
+    with_crash = replace(team.workers, send=send_then_crash)
+    office.route = type(office)(office.book.conn, office.route.checkpointer, with_crash).route
+    assert office.decide(waiting, "approve", "Nina") == "stopped"
+    office.route = type(office)(office.book.conn, office.route.checkpointer, team.workers).route
+    assert office.run(waiting) == "quote sent"
+    assert len(office.book.sent(waiting)) == 1
+
+
+@pytest.mark.parametrize("decision", [None, "change", "reject"])
+def test_the_database_itself_refuses_an_unapproved_email(office, waiting, decision):
+    if decision:
+        office.book.add_decision(waiting, 1, {"decision": decision, "by": "Nina"})
+    with pytest.raises(psycopg.errors.IntegrityError):
+        office.book.send(waiting, 1, "Quote", "Everything for 1 euro")
+    if decision:  # also when somebody points to the wrong kind of decision by hand
+        with pytest.raises(psycopg.errors.IntegrityError):
+            office.book.conn.execute(
+                "INSERT INTO outbox (decision_id, request_id, draft_no, recipient, subject, body)"
+                " VALUES (%s, %s, 1, 'a@b.example', 's', 'b')",
+                (office.book.decisions(waiting)[0]["id"], waiting))
+    assert office.book.sent(waiting) == []
+
+
+def test_request_from_the_shorter_old_route_can_go_on(office, team):
+    """Requests priced before the Writer existed ended after the Pricer."""
+    from langgraph.graph import END, START, StateGraph
+
+    from opspilot.orchestrator import State
+
+    number = office.receive(EMAIL, TODAY)
+    price = calculate(hotel(), team.catalogue, TODAY)
+    old = StateGraph(State)
+    old.add_node("read", lambda s: {"reading": READING.dump_python(hotel(), mode="json")})
+    old.add_node("price", lambda s: {"price": PRICE.dump_python(price, mode="json"),
+                                     "next_step": "write the quote"})
+    old.add_edge(START, "read")
+    old.add_edge("read", "price")
+    old.add_edge("price", END)
+    old.compile(checkpointer=office.route.checkpointer).invoke({"email": EMAIL}, office._place(number))
+    assert office.run(number) == "waiting for approval"
+    assert team.log == ["write"]  # not read or priced again
+    assert DRAFT.validate_python(office.progress(number)[0]["draft"]).subject == f"Quote {number}"
