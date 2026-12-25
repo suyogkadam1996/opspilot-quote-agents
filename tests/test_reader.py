@@ -84,6 +84,30 @@ def test_invented_product_is_removed():
     assert "sofa" in reading.to_check[0]
 
 
+def test_invented_product_with_a_real_sentence_is_removed():
+    """A real sentence is not enough: it could be about anything."""
+    sofa = {"product": "leather sofa", "quantity": 2, "quote": "What would that cost"}
+    reading = read({**HOTEL_ANSWER, "items": [CHAIRS, sofa]})
+    assert [i.product for i in reading.needs.items] == ["dining chair"]
+    assert reading.to_check == ["Removed 'leather sofa': the email does not mention it."]
+
+
+def test_wrong_sentence_is_shown_to_a_person():
+    """Seen with a real AI: right product and number, but it copied another sentence."""
+    chairs = {**CHAIRS, "quote": "What would that cost, including delivery\nto the hotel?"}
+    reading = read({**HOTEL_ANSWER, "items": [chairs]})
+    assert reading.needs.items[0].quantity == 40
+    assert reading.to_check == ["40 x dining chair: please compare the number with the email."]
+
+
+@pytest.mark.parametrize("product, words", [
+    ("bar stool", "5 barstools"), ("shelf", "5 white shelves"), ("bench", "5 benches")])
+def test_other_forms_of_a_word_are_recognised(product, words):
+    item = {"product": product, "quantity": 5, "quote": words}
+    reading = read({**HOTEL_ANSWER, "items": [item]}, f"We need {words} in Konstanz.")
+    assert reading.needs.items and reading.to_check == []
+
+
 def test_only_invented_products_means_we_ask():
     sofa = {"product": "sofa", "quantity": 2, "quote": "2 leather sofas"}
     assert read({**HOTEL_ANSWER, "items": [sofa]}).next_step == "ask the customer"
@@ -119,6 +143,7 @@ def test_complaint_goes_to_a_person():
 @pytest.mark.parametrize("bad", [
     "Sure! Here is the list you wanted.",
     {**HOTEL_ANSWER, "items": [{**CHAIRS, "quantity": -40}]},
+    {**HOTEL_ANSWER, "items": [{**CHAIRS, "product": " "}]},
 ])
 def test_bad_answer_gets_one_more_try(bad):
     ai = PretendAI(bad, HOTEL_ANSWER)
