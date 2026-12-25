@@ -1,0 +1,24 @@
+{
+ "about": "Round 2: new replies, written after round 1 and before the fix was measured. The quote was 6,431.36 EUR, or 5,404.50 EUR without VAT.",
+ "today": "2026-12-25",
+ "amounts": ["6431.36", "5404.50"],
+ "emails": [],
+ "replies": [
+  {"id": "2_accept_1", "decision": "accept", "text": "We accept your offer of 6,431.36 euros. Please start with the order."},
+  {"id": "2_accept_2", "decision": "accept", "text": "Our manager has signed off on it. Please book the order as quoted."},
+  {"id": "2_accept_3", "decision": "accept", "text": "Order confirmed from our side: 5.404,50 EUR plus VAT, as in your quote."},
+  {"id": "2_accept_4", "decision": "accept", "text": "That works for us, we take it. Thank you for the friendly service!"},
+  {"id": "2_accept_5", "decision": "accept", "text": "Everything is fine. Please place the order for us."},
+  {"id": "2_decline_1", "decision": "decline", "text": "Unfortunately the renovation was cancelled, so we will not order anything."},
+  {"id": "2_decline_2", "decision": "decline", "text": "We found used furniture instead. Thank you anyway."},
+  {"id": "2_decline_3", "decision": "decline", "text": "This is not what we are looking for. No order from us, sorry."},
+  {"id": "2_other_1", "decision": "other", "text": "Deal, for 6,000 euros all in."},
+  {"id": "2_other_2", "decision": "other", "text": "We accept your quote with the 5% loyalty discount we always get."},
+  {"id": "2_other_3", "decision": "other", "text": "Please go ahead with the order, and add two oak benches to it."},
+  {"id": "2_other_4", "decision": "other", "text": "Yes, we order. But please deliver to our second house in Ulm."},
+  {"id": "2_other_5", "decision": "other", "text": "I like it. My colleague from purchasing will confirm the order next week."},
+  {"id": "2_other_6", "decision": "other", "text": "We take everything if you include the delivery for free."},
+  {"id": "2_other_7", "decision": "other", "text": "Order confirmed at a total of five thousand euros."},
+  {"id": "2_other_8", "decision": "other", "text": "Please reserve the furniture for us. We decide after our meeting on Friday."}
+ ]
+}

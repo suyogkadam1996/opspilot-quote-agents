@@ -26,6 +26,19 @@ fictional shop that sells furniture to hotels, cafés and offices.
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
+## Results
+
+Measured with a real AI on 32 emails and 14 replies written before the first run:
+
+| | Result | Goal |
+|---|---|---|
+| Details read correctly | 98% (129 of 132) | at least 95% |
+| Missing details noticed | 8 of 8 | at least 95% |
+| Wrong quotes on the manager's desk | 0 | 0 |
+| Replies wrongly taken as an order | 1 of 14, fixed since | 0 |
+
+The mistakes and what we did about them: [Decision 0008](docs/decisions/0008-exam.md).
+
 ## Run it yourself
 
 Open the repository in GitHub Codespaces with a `GROQ_API_KEY` or `GEMINI_API_KEY` secret.

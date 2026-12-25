@@ -61,7 +61,7 @@ class Team:
         return Draft(kind, f"Quote {number}", f"Total {price.total}. {comment or ''}",
                      valid_until=TODAY + timedelta(days=14))
 
-    def read_reply(self, email):
+    def read_reply(self, email, price):
         self._work("read_reply")
         return self.reply
 

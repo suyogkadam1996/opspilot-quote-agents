@@ -8,7 +8,7 @@ import pytest
 from opspilot import exam
 from opspilot.reader import Item, Needs, check
 
-QUESTIONS = exam.load()
+QUESTIONS = exam.load(exam.QUESTIONS[1])
 TODAY = date.fromisoformat(QUESTIONS["today"])
 EMAILS = {case["id"]: case for case in QUESTIONS["emails"]}
 
@@ -77,11 +77,21 @@ def test_report_counts_wrong_orders(catalogue):
     assert (report.replies_right, report.wrong_orders) == (4, 10)
 
 
-def test_saved_results_belong_to_this_version(catalogue):
+@pytest.mark.parametrize("round_", [1, 2])
+def test_saved_results_belong_to_this_version(catalogue, round_):
     """The gate: whoever changes the instructions must take the exam again."""
-    if not exam.RESULTS.is_file():
-        pytest.skip("the exam has not been taken yet")
-    results = exam.load(exam.RESULTS)
-    assert results["fingerprint"] == exam.fingerprint(), "Run:  python scripts/exam.py"
-    report = exam.report(QUESTIONS, results, catalogue)
-    assert report.emails == len(QUESTIONS["emails"]) and report.replies == len(QUESTIONS["replies"])
+    if not exam.RESULTS[round_].is_file():
+        pytest.skip("this round has not been taken yet")
+    questions, results = exam.load(exam.QUESTIONS[round_]), exam.load(exam.RESULTS[round_])
+    assert results["fingerprint"] == exam.fingerprint(round_), f"Run:  python scripts/exam.py --round {round_}"
+    report = exam.report(questions, results, catalogue)
+    assert report.emails == len(questions["emails"]) and report.replies == len(questions["replies"])
+    assert report.wrong_quotes == 0
+    if questions["emails"]:
+        assert report.right / report.details >= 0.95 and report.asked / report.gaps >= 0.95
+
+
+def test_no_new_question_was_used_before():
+    old = {reply["text"] for reply in QUESTIONS["replies"]}
+    new = [reply["text"] for reply in exam.load(exam.QUESTIONS[2])["replies"]]
+    assert len(set(new)) == len(new) and not old & set(new)

@@ -93,7 +93,7 @@ class Workers:
     read: Callable[[str, date, list[str]], Reading]
     price: Callable[[Reading], Price]
     write: Callable[[str, Reading, Price, int, str | None], Draft]
-    read_reply: Callable[[str], Reply]
+    read_reply: Callable[[str, Price], Reply]
     send: Callable[[Book, int, int, Draft], None] = (
         lambda book, number, draft_no, draft: book.send(number, draft_no, draft.subject, draft.body))
 
@@ -109,7 +109,10 @@ def real_workers(database_url: str) -> Workers:
     def write(email: str, reading: Reading, price: Price, number: int, comment: str | None) -> Draft:
         return write_email(connect(), email, reading, price, date.today(), number, comment)
 
-    return Workers(read, price, write, lambda email: read_reply(connect(), email))
+    def read_the_reply(email: str, price: Price) -> Reply:
+        return read_reply(connect(), email, [price.total, price.net])
+
+    return Workers(read, price, write, read_the_reply)
 
 
 def build_route(workers: Workers, book: Book, saver):
@@ -193,7 +196,7 @@ def build_route(workers: Workers, book: Book, saver):
 
     def read_the_reply(state: State) -> State:
         try:
-            result = workers.read_reply(state["reply"])
+            result = workers.read_reply(state["reply"], PRICE.validate_python(state["price"]))
         except MessageRefused as problem:
             return {"next_step": PERSON, "reason": str(problem), "steps": ["Reply Reader: refused"]}
         steps = [f"Reply Reader: {result.decision} ('{' '.join(result.quote.split())}')"]

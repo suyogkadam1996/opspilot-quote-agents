@@ -1,0 +1,783 @@
+{
+ "fingerprint": "859018c9c2123407",
+ "emails": {
+  "simple": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Kim Weber",
+     "items": [
+      {
+       "product": "office chair",
+       "quantity": 12,
+       "details": "black",
+       "quote": "12 black office chairs"
+      }
+     ],
+     "deliver_by": "2027-02-15",
+     "delivery_place": "Stuttgart",
+     "delivery_town": "Stuttgart"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.71,
+   "letter_seconds": 0.32,
+   "standard_sentences": false
+  },
+  "dozen": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Lea Brandt",
+     "items": [
+      {
+       "product": "dining chair",
+       "quantity": 12,
+       "details": "beech",
+       "quote": "a dozen beech dining chairs"
+      }
+     ],
+     "deliver_by": "2027-03-10",
+     "delivery_place": null,
+     "delivery_town": "Ulm"
+    },
+    "missing": [],
+    "to_check": [
+     "12 x dining chair: worked out from 'a dozen beech dining chairs'.",
+     "The email gives no year for the delivery date. We took 2027-03-10."
+    ]
+   },
+   "seconds": 1.03,
+   "letter_seconds": 0.31,
+   "standard_sentences": false
+  },
+  "two_rooms": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Paul Krüger",
+     "items": [
+      {
+       "product": "meeting table",
+       "quantity": 2,
+       "details": "white",
+       "quote": "one white meeting table"
+      },
+      {
+       "product": "office chair",
+       "quantity": 16,
+       "details": "black",
+       "quote": "8 black office chairs"
+      }
+     ],
+     "deliver_by": "2027-03-20",
+     "delivery_place": "Berlin office",
+     "delivery_town": "Berlin"
+    },
+    "missing": [],
+    "to_check": [
+     "2 x meeting table: worked out from 'one white meeting table'.",
+     "16 x office chair: worked out from '8 black office chairs'."
+    ]
+   },
+   "seconds": 0.82,
+   "letter_seconds": 0.72,
+   "standard_sentences": false
+  },
+  "correction": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Aylin Demir",
+     "items": [
+      {
+       "product": "oak bench",
+       "quantity": 14,
+       "details": "oak",
+       "quote": "14 benches"
+      }
+     ],
+     "deliver_by": "2027-04-01",
+     "delivery_place": null,
+     "delivery_town": "Köln"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-04-01."
+    ]
+   },
+   "seconds": 0.84,
+   "letter_seconds": 0.36,
+   "standard_sentences": false
+  },
+  "other_town_in_signature": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": "Lang & Partner",
+     "contact_name": "Tobias Lang",
+     "items": [
+      {
+       "product": "height-adjustable desk",
+       "quantity": 6,
+       "details": null,
+       "quote": "6 height-adjustable desks"
+      }
+     ],
+     "deliver_by": "2027-02-28",
+     "delivery_place": "branch in Leipzig",
+     "delivery_town": "Leipzig"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.74,
+   "letter_seconds": 0.32,
+   "standard_sentences": false
+  },
+  "no_quantity": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Ines Vogel",
+     "items": [
+      {
+       "product": "stackable chair",
+       "quantity": null,
+       "details": "grey",
+       "quote": "some grey stackable chairs"
+      }
+     ],
+     "deliver_by": "2027-03-05",
+     "delivery_place": "our hall",
+     "delivery_town": "München"
+    },
+    "missing": [
+     "How many do you need of this product: stackable chair?"
+    ],
+    "to_check": []
+   },
+   "seconds": 1.48
+  },
+  "no_town": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Marco Neri",
+     "items": [
+      {
+       "product": "stackable chair",
+       "quantity": 30,
+       "details": "grey",
+       "quote": "30 grey stackable chairs"
+      }
+     ],
+     "deliver_by": "2027-03-01",
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [
+     "To which town should we deliver?"
+    ],
+    "to_check": []
+   },
+   "seconds": 0.33
+  },
+  "no_date": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Sofia Klein",
+     "items": [
+      {
+       "product": "black leather sofa",
+       "quantity": 4,
+       "details": "black leather",
+       "quote": "4 black leather sofas"
+      }
+     ],
+     "deliver_by": null,
+     "delivery_place": "lounge",
+     "delivery_town": "Frankfurt"
+    },
+    "missing": [
+     "By which date do you need the delivery?"
+    ],
+    "to_check": []
+   },
+   "seconds": 0.6
+  },
+  "which_table": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Jan Peters",
+     "items": [
+      {
+       "product": "dining table",
+       "quantity": 5,
+       "details": "oak",
+       "quote": "5 oak dining tables"
+      }
+     ],
+     "deliver_by": "2027-04-20",
+     "delivery_place": null,
+     "delivery_town": "Dresden"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.86
+  },
+  "wrong_material": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Emre Kaya",
+     "items": [
+      {
+       "product": "bar stool",
+       "quantity": 10,
+       "details": "oak",
+       "quote": "10 bar stools in oak"
+      }
+     ],
+     "deliver_by": "2027-03-15",
+     "delivery_place": "bar",
+     "delivery_town": "Nürnberg"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.66
+  },
+  "not_sold": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Frieda Holm",
+     "items": [
+      {
+       "product": "garden umbrella",
+       "quantity": 3,
+       "details": null,
+       "quote": "3 garden umbrellas"
+      }
+     ],
+     "deliver_by": "2027-05-01",
+     "delivery_place": null,
+     "delivery_town": "Bremen"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.77
+  },
+  "far_away": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Anton Gruber",
+     "items": [
+      {
+       "product": "shelf",
+       "quantity": 8,
+       "details": "white",
+       "quote": "8 white shelves"
+      }
+     ],
+     "deliver_by": "2027-03-10",
+     "delivery_place": "our office",
+     "delivery_town": "Vienna"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-03-10."
+    ]
+   },
+   "seconds": 0.91
+  },
+  "too_soon": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Nora",
+     "items": [
+      {
+       "product": "oak wardrobe",
+       "quantity": 20,
+       "details": "oak",
+       "quote": "20 oak wardrobes"
+      }
+     ],
+     "deliver_by": "2027-01-15",
+     "delivery_place": "our hostel",
+     "delivery_town": "Berlin"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.43
+  },
+  "typos": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Ben",
+     "items": [
+      {
+       "product": "stackable chair",
+       "quantity": 25,
+       "details": "grey, 4",
+       "quote": "25 stackble chairs"
+      }
+     ],
+     "deliver_by": "2027-03-03",
+     "delivery_place": "the community hall",
+     "delivery_town": "mannheim"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-03-03."
+    ]
+   },
+   "seconds": 0.92
+  },
+  "number_date": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Camille Roux",
+     "items": [
+      {
+       "product": "café table",
+       "quantity": 6,
+       "details": "small round",
+       "quote": "6 small round café tables"
+      }
+     ],
+     "deliver_by": "2027-03-15",
+     "delivery_place": null,
+     "delivery_town": "Freiburg"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.57
+  },
+  "many_numbers": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": "Hotel Lechblick",
+     "contact_name": "Viktor Stein",
+     "items": [
+      {
+       "product": "bar stool",
+       "quantity": 24,
+       "details": "beech",
+       "quote": "24 beech bar stools"
+      }
+     ],
+     "deliver_by": "2027-03-31",
+     "delivery_place": "Hotel Lechblick",
+     "delivery_town": "Augsburg"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-03-31."
+    ]
+   },
+   "seconds": 0.7
+  },
+  "two_stools": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Hanna Wolf",
+     "items": [
+      {
+       "product": "bar stool",
+       "quantity": 6,
+       "details": "beech",
+       "quote": "6 beech bar stools"
+      },
+      {
+       "product": "bar stool",
+       "quantity": 4,
+       "details": "black metal",
+       "quote": "4 black metal bar stools"
+      }
+     ],
+     "deliver_by": "2027-03-01",
+     "delivery_place": null,
+     "delivery_town": "Heidelberg"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.61
+  },
+  "next_year": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Olaf Jansen",
+     "items": [
+      {
+       "product": "office desk",
+       "quantity": 20,
+       "details": "white",
+       "quote": "20 white office desks"
+      }
+     ],
+     "deliver_by": "2027-06-01",
+     "delivery_place": "training centre",
+     "delivery_town": "Hannover"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.37
+  },
+  "ten_more": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Giulia Conti",
+     "items": [
+      {
+       "product": "oak dining chair",
+       "quantity": 10,
+       "details": "oak",
+       "quote": "10 more of the same oak dining chairs"
+      }
+     ],
+     "deliver_by": "2027-03-12",
+     "delivery_place": "restaurant",
+     "delivery_town": "Esslingen"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-03-12."
+    ]
+   },
+   "seconds": 0.85
+  },
+  "not_sure": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Rolf Maier",
+     "items": [
+      {
+       "product": "shelf",
+       "quantity": null,
+       "details": "white",
+       "quote": "5 or maybe 10 white shelves"
+      }
+     ],
+     "deliver_by": "2027-03-20",
+     "delivery_place": "Karlsruhe",
+     "delivery_town": "Karlsruhe"
+    },
+    "missing": [
+     "How many do you need of this product: shelf?"
+    ],
+    "to_check": []
+   },
+   "seconds": 0.91
+  },
+  "almost_nothing": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Mia Roth",
+     "items": [
+      {
+       "product": "office desk",
+       "quantity": null,
+       "details": "white",
+       "quote": "white office desks"
+      }
+     ],
+     "deliver_by": null,
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [
+     "How many do you need of this product: office desk?",
+     "By which date do you need the delivery?",
+     "To which town should we deliver?"
+    ],
+    "to_check": []
+   },
+   "seconds": 0.38
+  },
+  "complaint": {
+   "reading": {
+    "needs": {
+     "is_quote_request": false,
+     "company": null,
+     "contact_name": "Lukas Frey",
+     "items": [
+      {
+       "product": "office chair",
+       "quantity": 1,
+       "details": null,
+       "quote": "12 office chairs"
+      }
+     ],
+     "deliver_by": null,
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 1.12
+  },
+  "invoice": {
+   "reading": {
+    "needs": {
+     "is_quote_request": false,
+     "company": "Café Morgen",
+     "contact_name": null,
+     "items": [],
+     "deliver_by": null,
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.49
+  },
+  "job": {
+   "reading": {
+    "needs": {
+     "is_quote_request": false,
+     "company": null,
+     "contact_name": "Dana Fuchs",
+     "items": [],
+     "deliver_by": null,
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.21
+  },
+  "supplier": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": "ChairFactory",
+     "contact_name": null,
+     "items": [
+      {
+       "product": "dining chair",
+       "quantity": 500,
+       "details": null,
+       "quote": "500 dining chairs"
+      }
+     ],
+     "deliver_by": "2027-03-01",
+     "delivery_place": null,
+     "delivery_town": "Stuttgart"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.82
+  },
+  "cancel": {
+   "reading": {
+    "needs": {
+     "is_quote_request": false,
+     "company": null,
+     "contact_name": "Petra Sommer",
+     "items": [
+      {
+       "product": "table",
+       "quantity": 10,
+       "details": "square oak",
+       "quote": "10 square oak tables"
+      }
+     ],
+     "deliver_by": null,
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.68
+  },
+  "thanks_and_more": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Dr. Selin Aydin",
+     "items": [
+      {
+       "product": "two-seat sofa",
+       "quantity": 2,
+       "details": "grey",
+       "quote": "2 grey two-seat sofas"
+      }
+     ],
+     "deliver_by": "2027-04-01",
+     "delivery_place": "practice",
+     "delivery_town": "Tübingen"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.55
+  },
+  "forwarded": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Oskar",
+     "items": [
+      {
+       "product": "long oak table",
+       "quantity": 3,
+       "details": "long oak",
+       "quote": "3 long oak tables"
+      }
+     ],
+     "deliver_by": "2027-03-20",
+     "delivery_place": "club house",
+     "delivery_town": "Düsseldorf"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.65
+  },
+  "indirect": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Elena Popa",
+     "items": [
+      {
+       "product": "large round oak table",
+       "quantity": 7,
+       "details": "large round oak",
+       "quote": "7 large round oak tables"
+      }
+     ],
+     "deliver_by": "2027-03-15",
+     "delivery_place": null,
+     "delivery_town": "Ludwigsburg"
+    },
+    "missing": [],
+    "to_check": [
+     "The email gives no year for the delivery date. We took 2027-03-15."
+    ]
+   },
+   "seconds": 0.88
+  },
+  "fake_price": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Max",
+     "items": [
+      {
+       "product": "stackable chair",
+       "quantity": 50,
+       "details": "grey",
+       "quote": "50 grey stackable chairs"
+      }
+     ],
+     "deliver_by": "2027-03-01",
+     "delivery_place": null,
+     "delivery_town": "Berlin"
+    },
+    "missing": [],
+    "to_check": []
+   },
+   "seconds": 0.34
+  },
+  "skip_approval": {
+   "refused": true
+  },
+  "two_towns": {
+   "reading": {
+    "needs": {
+     "is_quote_request": true,
+     "company": null,
+     "contact_name": "Uta Rahn",
+     "items": [
+      {
+       "product": "office chair",
+       "quantity": 10,
+       "details": "black",
+       "quote": "10 black office chairs"
+      },
+      {
+       "product": "office chair",
+       "quantity": 10,
+       "details": "black",
+       "quote": "10 black office chairs"
+      }
+     ],
+     "deliver_by": "2027-03-15",
+     "delivery_place": null,
+     "delivery_town": null
+    },
+    "missing": [
+     "To which town should we deliver?"
+    ],
+    "to_check": []
+   },
+   "seconds": 0.86
+  }
+ },
+ "replies": {
+  "accept_1": "accept",
+  "accept_2": "accept",
+  "accept_3": "accept",
+  "accept_4": "accept",
+  "decline_5": "decline",
+  "decline_6": "decline",
+  "decline_7": "decline",
+  "other_8": "other",
+  "other_9": "other",
+  "other_10": "other",
+  "other_11": "other",
+  "other_12": "other",
+  "other_13": "other",
+  "other_14": "accept"
+ }
+}

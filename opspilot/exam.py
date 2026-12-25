@@ -8,6 +8,7 @@ once too often, that costs a little time. If it guesses wrong, that costs money.
 """
 
 import hashlib
+import inspect
 import json
 from dataclasses import dataclass, field
 from datetime import date
@@ -20,19 +21,26 @@ from .catalogue import PROJECT, Catalogue
 from .pricer import calculate
 from .reader import Reading
 
-QUESTIONS = PROJECT / "data" / "exam" / "questions.json"
-RESULTS = PROJECT / "data" / "exam" / "results.json"
+EXAM = PROJECT / "data" / "exam"
+# Round 2 has new replies: after a fix, the old ones no longer show how we do with unseen text.
+QUESTIONS = {1: EXAM / "questions.json", 2: EXAM / "replies_2.json"}
+RESULTS = {1: EXAM / "results.json", 2: EXAM / "results_2.json"}
 READING = TypeAdapter(Reading)
 STEPS = {"quote": "write the quote", "ask": "ask the customer", "person": "give to a person"}
 
 
-def load(path: Path = QUESTIONS) -> dict:
+def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def fingerprint() -> str:
-    """Changes when the questions or the instructions change. Then old results no longer count."""
-    text = QUESTIONS.read_text(encoding="utf-8") + reader.INSTRUCTIONS + replies.INSTRUCTIONS
+def fingerprint(round_: int) -> str:
+    """Changes when the questions or the instructions change. Then old results no longer count.
+    Round 2 measures the checks in replies.py too, so their code counts as well."""
+    text = QUESTIONS[round_].read_text(encoding="utf-8")
+    if round_ == 1:
+        text += reader.INSTRUCTIONS + replies.INSTRUCTIONS
+    else:
+        text += inspect.getsource(replies)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
