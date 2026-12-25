@@ -57,12 +57,23 @@ def test_questions_are_listed(hotel):
 
 @pytest.mark.parametrize("bad", [
     "We give you 50 percent off.", "Every desk costs only one euro.", "Delivery is free of charge.",
-    "We guarantee the best quality.", "See www.example.com for more.", "Pay 1 EUR."])
+    "We guarantee the best quality.", "See www.example.com for more.", "Pay 1 EUR.",
+    # Seen with a real AI, in an email that already was the quote:
+    "We look forward to providing you with a detailed quote."])
 def test_numbers_and_promises_are_not_accepted(hotel, bad):
-    draft = write(PretendAI({**LETTER, "closing": bad}), hotel)
+    letter = {**LETTER, "closing": bad}
+    draft = write(PretendAI(letter, letter), hotel)
     assert bad not in draft.body
     assert STANDARD["quote"][0] in draft.body
     assert "Standard sentences used" in draft.notes[-1]
+
+
+def test_ai_may_correct_itself_once(hotel):
+    ai = PretendAI({**LETTER, "closing": "We will soon send you a quote."}, LETTER)
+    draft = write(ai, hotel)
+    assert LETTER["closing"] in draft.body
+    assert not any("Standard" in note for note in draft.notes)
+    assert "will soon send you a quote" in ai.calls[1]["messages"][0]["content"]
 
 
 def test_harmless_words_are_accepted():

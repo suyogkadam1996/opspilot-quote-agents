@@ -9,9 +9,11 @@ It does no work itself. It
 
 THE ROUTE
   start -> read -> price -> write -> approval -> send -> end
-             \\        \\       ^          |  \\
-              \\        \\      +- change -+   +- reject -> end
-               +--------+-> end   (a person takes over)
+            ^ \\       \\       ^          |  \\       \\
+            |  \\       \\      +- change -+   \\       \\
+            |   +-------+-> end               +-> end  +-> answer (only after questions)
+            |     (a person takes over)     (rejected)       |
+            +------------------------------------------------+
 
 The route is a LangGraph graph: "nodes" are the steps, "edges" are the arrows between them.
 A "checkpoint" is the saved progress after a step, like a saved game. While we wait for a person,
@@ -48,7 +50,9 @@ STOPPED = "stopped"
 PERSON = "give to a person"
 APPROVAL = "waiting for approval"
 REJECTED = "rejected"
-SENT = {"quote": "quote sent", "questions": "waiting for customer"}
+CUSTOMER = "waiting for customer"
+SENT = {"quote": "quote sent", "questions": CUSTOMER}
+PAUSES = {"approval": APPROVAL, "answer": CUSTOMER}  # the steps that wait for somebody
 
 # Translate our objects to plain data and back, because progress is stored in the database.
 READING, PRICE, DRAFT = TypeAdapter(Reading), TypeAdapter(Price), TypeAdapter(Draft)
@@ -65,6 +69,8 @@ class State(TypedDict, total=False):
     draft: dict
     draft_no: int
     comment: str | None                              # what the manager wants changed
+    questions: list[str]                             # what we asked the customer
+    answers_read: int
     next_step: str
     reason: str | None                               # why a person must take over
     steps: Annotated[list[str], operator.add]        # each worker ADDS a line to this list
@@ -74,7 +80,7 @@ class State(TypedDict, total=False):
 class Workers:
     """Who does each step. Tests and fire drills put in other workers here."""
 
-    read: Callable[[str, date], Reading]
+    read: Callable[[str, date, list[str]], Reading]
     price: Callable[[Reading], Price]
     write: Callable[[str, Reading, Price, int, str | None], Draft]
     send: Callable[[Book, int, int, Draft], None] = (
@@ -82,8 +88,8 @@ class Workers:
 
 
 def real_workers(database_url: str) -> Workers:
-    def read(email: str, received_on: date) -> Reading:
-        return read_email(connect(), email, received_on)
+    def read(email: str, received_on: date, questions: list[str]) -> Reading:
+        return read_email(connect(), email, received_on, questions)
 
     def price(reading: Reading) -> Price:
         with psycopg.connect(database_url) as conn:
@@ -100,7 +106,8 @@ def build_route(workers: Workers, book: Book, saver):
 
     def read(state: State) -> State:
         try:
-            reading = workers.read(state["email"], date.fromisoformat(state["received_on"]))
+            reading = workers.read(state["email"], date.fromisoformat(state["received_on"]),
+                                   state.get("questions", []))
         except MessageRefused as problem:  # not a failure: this is the right answer to an attack
             return {"next_step": PERSON, "reason": str(problem), "steps": ["Reader: refused"]}
         if not reading.needs.is_quote_request:
@@ -147,6 +154,20 @@ def build_route(workers: Workers, book: Book, saver):
         workers.send(book, state["number"], state["draft_no"], draft)
         return {"next_step": SENT[draft.kind], "steps": ["Email sent (saved in the outbox)"]}
 
+    def answer(state: State) -> State:
+        # The second pause: now we wait for the customer. The answer is added to the first email,
+        # and the Reader starts again with both.
+        reply = interrupt("Waiting for the customer's answer.")
+        return {
+            "email": f"{state['email'].strip()}\n\n--- The customer's answer ---\n{reply['email']}",
+            "received_on": reply["received_on"], "questions": state["price"]["questions"],
+            "answers_read": state.get("answers_read", 0) + 1, "comment": None,
+            "steps": ["Customer: answered"],
+        }
+
+    def after_sending(state: State) -> str:
+        return "answer" if state["next_step"] == CUSTOMER else END
+
     def after_reading(state: State) -> str:
         # With missing details we still go to the Pricer: it may have questions too, and the
         # customer should get all of them in one email.
@@ -160,14 +181,16 @@ def build_route(workers: Workers, book: Book, saver):
 
     route = StateGraph(State)
     for name, step in [("read", read), ("price", price), ("write", write),
-                       ("approval", approval), ("send", send)]:
+                       ("approval", approval), ("send", send), ("answer", answer)]:
         route.add_node(name, step)
     route.add_edge(START, "read")
     route.add_conditional_edges("read", after_reading, ["price", END])
     route.add_conditional_edges("price", after_pricing, ["write", END])
     route.add_edge("write", "approval")
     route.add_conditional_edges("approval", after_approval, ["send", "write", END])
-    route.add_edge("send", END)  # the only arrow to "send" starts at "approval"
+    # The only arrow to "send" starts at "approval".
+    route.add_conditional_edges("send", after_sending, ["answer", END])
+    route.add_edge("answer", "read")
     return route.compile(checkpointer=saver)
 
 
@@ -187,16 +210,35 @@ class Orchestrator:
         if not saved.values:
             return self._go(number, {"number": number, "email": request["email"],
                                      "received_on": request["received_on"].isoformat()})
-        if saved.interrupts:  # only decide() may go on from here
-            self.book.note(number, APPROVAL)
-            return APPROVAL
+        if saved.interrupts:
+            if saved.next[0] == "answer":
+                new = self.book.answers(number)[saved.values.get("answers_read", 0):]
+                if new:
+                    return self._go(number, Command(resume={
+                        "email": new[0]["email"], "received_on": new[0]["received_on"].isoformat()}))
+            # Still waiting. Only decide() or a customer's answer lets it go on.
+            self.book.note(number, PAUSES[saved.next[0]])
+            return PAUSES[saved.next[0]]
         if saved.next:
             return self._go(number, None)  # None = continue with the saved folder
         if "price" in saved.values and "draft" not in saved.values and saved.values["next_step"] != PERSON:
             # Finished before the Writer existed: go on after the Pricer, on today's route.
             self.route.update_state(self._place(number), {"number": number}, as_node="price")
             return self._go(number, None)
+        if saved.values["next_step"] == CUSTOMER:
+            # Its questions were sent before we could take in answers.
+            self.route.update_state(self._place(number), {}, as_node="send")
+            return self._go(number, None)
         return request["status"]
+
+    def answer(self, number: int, email: str, received_on: date) -> str:
+        """The customer has answered our questions. Returns the new status."""
+        if self.book.find(number)["status"] != CUSTOMER:
+            raise ValueError(f"Request {number} is not waiting for an answer.")
+        self.book.add_answer(number, email, received_on)  # written down first, as always
+        status = self.run(number)
+        # A request on the older route first had to reach the waiting step.
+        return self.run(number) if status == CUSTOMER else status
 
     def decide(self, number: int, decision: str, by: str, comment: str | None = None) -> str:
         """A person has decided: "approve", "change" or "reject". Returns the new status."""
@@ -228,7 +270,7 @@ class Orchestrator:
             return STOPPED
         saved = self.route.get_state(self._place(number))
         if saved.interrupts:
-            status = APPROVAL
+            status = PAUSES[saved.next[0]]
         else:
             status = REJECTED if saved.values["next_step"] == "reject" else saved.values["next_step"]
         self.book.note(number, status, saved.values.get("reason"))

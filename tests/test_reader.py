@@ -189,6 +189,20 @@ def test_email_is_kept_apart_from_our_instructions():
     assert "Clara" not in system["content"] and "2026-12-25" in system["content"]
 
 
+def test_answer_is_read_together_with_our_questions():
+    ai = PretendAI({
+        "is_quote_request": True, "deliver_by": "2027-03-15", "delivery_town": "Ulm",
+        "items": [{"product": "bar stool", "quantity": 8, "details": "black metal",
+                   "quote": "8 bar stools in black metal"},
+                  {"product": "table", "quantity": 6, "details": "small round",
+                   "quote": "6 small round tables"}]})
+    both = CAFE + (EMAILS / "cafe_answer.txt").read_text(encoding="utf-8")
+    reading = read_email(ai, both, TODAY, ["To which town should we deliver?"])
+    assert reading.missing == [] and reading.to_check == []
+    system, user = ai.calls[0]["messages"]
+    assert "- To which town should we deliver?" in system["content"] and user["content"] == both
+
+
 def test_without_settings_it_says_what_to_do(monkeypatch):
     monkeypatch.setattr("opspilot.ai.load_dotenv", lambda: None)
     monkeypatch.delenv("SENTINEL_URL", raising=False)

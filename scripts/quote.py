@@ -5,6 +5,8 @@
     python scripts/quote.py show 1001                    everything about one request
     python scripts/quote.py continue 1001                go on where it stopped
 
+    python scripts/quote.py answer 1002 data/emails/cafe_answer.txt   the customer answers
+
 The sales manager decides about each draft:
     python scripts/quote.py approve 1001
     python scripts/quote.py change 1001 "Wish them a good opening season"
@@ -27,7 +29,15 @@ import psycopg
 from _show import show_price  # also makes the opspilot folder findable
 
 from opspilot.ai import AIUnavailable
-from opspilot.orchestrator import APPROVAL, PRICE, READING, STOPPED, open_orchestrator, real_workers
+from opspilot.orchestrator import (
+    APPROVAL,
+    CUSTOMER,
+    PRICE,
+    READING,
+    STOPPED,
+    open_orchestrator,
+    real_workers,
+)
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 WORKERS = {"reader": "read", "pricer": "price", "writer": "write", "sender": "send"}
@@ -70,6 +80,14 @@ def show(office, number: int) -> None:
     if request["problem"]:
         print(f"Reason: {request['problem']}")
     print(f"\nStatus: {request['status']}")
+    if request["status"] == CUSTOMER:
+        print(f"When the answer arrives:  python scripts/quote.py answer {number} FILE")
+
+
+def read_file(file: Path) -> str:
+    if not file.is_file():
+        sys.exit(f"There is no file {file}. Look in data/emails/.")
+    return file.read_text(encoding="utf-8")
 
 
 parser = argparse.ArgumentParser(description="Work with price requests.")
@@ -86,7 +104,10 @@ for name, text in [("approve", "send the draft"), ("change", "ask for a new draf
     decide.add_argument("comment", nargs=None if name == "change" else "?")
     # Only a name for now. The web app will know who is signed in.
     decide.add_argument("--by", default="Nina", help="who decides")
-for name in ("new", "continue", "approve", "change"):
+answer = actions.add_parser("answer", help="the customer answers our questions")
+answer.add_argument("number", type=int)
+answer.add_argument("file", type=Path)
+for name in ("new", "continue", "approve", "change", "answer"):
     actions.choices[name].add_argument("--break", dest="breaks", choices=WORKERS, help="fire drill")
 args = parser.parse_args()
 
@@ -102,11 +123,11 @@ try:
                 print(f"{r['id']}  {r['status']:<22}{r['subject'][:42]:<44}{r['sender']}")
         else:
             if args.action == "new":
-                if not args.file.is_file():
-                    sys.exit(f"There is no file {args.file}. Look in data/emails/.")
-                args.number = office.receive(args.file.read_text(encoding="utf-8"), date.today())
+                args.number = office.receive(read_file(args.file), date.today())
             if args.action in ("new", "continue"):
                 office.run(args.number)
+            elif args.action == "answer":
+                office.answer(args.number, read_file(args.file), date.today())
             elif args.action != "show":
                 office.decide(args.number, args.action, args.by, args.comment)
             show(office, args.number)

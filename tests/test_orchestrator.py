@@ -35,9 +35,10 @@ class Team:
         if name in self.fail:
             raise self.fail[name]
 
-    def read(self, email, received_on):
+    def read(self, email, received_on, questions):
         self._work("read")
-        assert email == EMAIL and received_on == TODAY
+        assert email.startswith(EMAIL.strip()) and received_on == TODAY
+        self.last_read = (email, questions)
         return self.reading
 
     def price(self, reading):
@@ -285,3 +286,79 @@ def test_request_from_the_shorter_old_route_can_go_on(office, team):
     assert office.run(number) == "waiting for approval"
     assert team.log == ["write"]  # not read or priced again
     assert DRAFT.validate_python(office.progress(number)[0]["draft"]).subject == f"Quote {number}"
+
+
+# ---- The customer answers our questions ----
+
+ANSWER = "From: Clara Weiss <Clara.Weiss@hotel-seeblick.example>\nSubject: Re\n\nTo Konstanz, please."
+QUESTION = "To which town should we deliver?"
+
+
+@pytest.fixture
+def asked(office, team):
+    """The town was missing, and Nina approved our question."""
+    team.reading.needs.delivery_town = None
+    team.reading.missing.append(QUESTION)
+    number = office.receive(EMAIL, TODAY)
+    office.run(number)
+    assert office.decide(number, "approve", "Nina") == "waiting for customer"
+    team.reading = hotel()  # with the answer, the Reader finds the town
+    return number
+
+
+def test_answer_leads_to_a_quote(office, team, asked):
+    assert office.run(asked) == "waiting for customer"  # nothing happens without an answer
+    assert office.answer(asked, ANSWER, TODAY) == "waiting for approval"
+    email, questions = team.last_read
+    assert "To Konstanz, please." in email and questions == [QUESTION]
+    assert office.progress(asked)[0]["draft"]["kind"] == "quote"
+    assert len(office.book.sent(asked)) == 1  # the quote needs its own approval
+    assert office.decide(asked, "approve", "Nina") == "quote sent"
+    assert [m["draft_no"] for m in office.book.sent(asked)] == [1, 2]
+
+
+def test_answer_is_kept_when_the_reader_breaks(office, team, asked):
+    team.fail["read"] = AIUnavailable("Sentinel is off")
+    assert office.answer(asked, ANSWER, TODAY) == "stopped"
+    team.fail.clear()
+    assert office.run(asked) == "waiting for approval"
+    assert "To Konstanz" in team.last_read[0]
+
+
+def test_answer_is_found_after_a_crash_before_it_was_read(office, asked):
+    office.book.add_answer(asked, ANSWER, TODAY)
+    office.book.note(asked, "working")
+    assert office.run(asked) == "waiting for approval"
+
+
+def test_attack_in_an_answer_goes_to_a_person(office, team, asked):
+    team.fail["read"] = MessageRefused("possible attack")
+    assert office.answer(asked, ANSWER, TODAY) == "give to a person"
+
+
+def test_second_round_of_questions(office, team, asked):
+    team.reading.needs.delivery_town = None
+    team.reading.missing.append(QUESTION)
+    assert office.answer(asked, ANSWER, TODAY) == "waiting for approval"
+    assert office.decide(asked, "approve", "Nina") == "waiting for customer"
+    team.reading = hotel()
+    assert office.answer(asked, ANSWER, TODAY) == "waiting for approval"
+    assert team.last_read[0].count("To Konstanz") == 2
+
+
+def test_only_the_customer_may_answer(office, asked):
+    with pytest.raises(ValueError, match="customer's email address"):
+        office.answer(asked, ANSWER.replace("hotel-seeblick", "evil"), TODAY)
+    assert office.book.answers(asked) == []
+
+
+def test_answer_without_a_question(office, waiting):
+    with pytest.raises(ValueError, match="not waiting for an answer"):
+        office.answer(waiting, ANSWER, TODAY)
+
+
+def test_questions_sent_on_the_older_route_can_be_answered(office, team, asked):
+    """Before answers existed, the route ended after sending the questions."""
+    office.route.update_state(office._place(asked), None, as_node="__end__")
+    assert office.progress(asked)[1] is None
+    assert office.answer(asked, ANSWER, TODAY) == "waiting for approval"

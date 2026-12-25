@@ -18,6 +18,7 @@ fictional shop that sells furniture to hotels, cafés and offices.
 - Continues after a failure from the step that failed, without repeating finished work
 - Writes the email: AI for the friendly sentences, code for every fact
 - Sends nothing before a person approves it; the database enforces this too
+- Takes in the customer's answer and goes on from there
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
