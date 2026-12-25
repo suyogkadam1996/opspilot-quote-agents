@@ -4,13 +4,16 @@ Turns a customer's email into a finished quote: it reads the request, calculates
 writes the quote, and waits for a person to approve it. Built for OakRoom Furniture, a
 fictional shop that sells furniture to hotels, cafés and offices.
 
-> In development. Working today: the Reader, which turns an email into a checked list of needs.
+> In development. Working today: the Reader, which turns an email into a
+> checked list of needs, and the Pricer, which calculates the price from the catalogue.
 
 ## What works now
 
 - Finds products, quantities, delivery date and place in a free-text email
 - Asks for missing details instead of guessing
 - Removes products whose words are not in the email
+- Calculates discounts, delivery and tax in code, never with an AI
+- Checks stock and the delivery date
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
@@ -20,11 +23,13 @@ Open the repository in GitHub Codespaces with a `GROQ_API_KEY` or `GEMINI_API_KE
 
 ```bash
 bash scripts/start_sentinel.sh                       # terminal 1: the AI gateway
-python scripts/read_email.py data/emails/hotel.txt   # terminal 2: read one email
-python -m pytest                                     # tests, no AI key needed
+python scripts/setup_database.py                     # terminal 2: load products and prices
+python scripts/price_email.py data/emails/hotel.txt  # read one email and calculate the price
+python -m pytest                                     # tests (need PostgreSQL, no AI key)
 ```
 
 ## Documents
 
 - [Customer brief](docs/customer-brief.md): the problem and how success is measured
 - [Decision 0001](docs/decisions/0001-fixed-route-with-ai-workers.md): a fixed route with one worker per step
+- [Decision 0002](docs/decisions/0002-code-calculates-prices.md): code calculates prices, not an AI

@@ -33,7 +33,7 @@ if needs.is_quote_request:
     for item in needs.items:
         print(f"Product:    {item.quantity or '?'} x {item.product}" + (f" ({item.details})" if item.details else ""))
     print(f"Deliver by: {needs.deliver_by or '?'}")
-    print(f"Deliver to: {needs.delivery_place or '?'}")
+    print(f"Deliver to: {needs.delivery_town or '?'}")
 else:
     print("This is not a request for a price.")
 for question in reading.missing:

@@ -22,7 +22,8 @@ CHAIRS = {"product": "dining chair", "quantity": 40, "details": "oak",
 TABLES = {"product": "square table", "quantity": 10, "details": None, "quote": "10 square tables"}
 HOTEL_ANSWER = {
     "is_quote_request": True, "company": "Hotel Seeblick", "contact_name": "Clara Weiss",
-    "items": [CHAIRS, TABLES], "deliver_by": "2027-03-01", "delivery_place": "Konstanz",
+    "items": [CHAIRS, TABLES], "deliver_by": "2027-03-01", "delivery_place": "Hotel Seeblick",
+    "delivery_town": "Konstanz",
 }
 
 
@@ -94,6 +95,13 @@ def test_worked_out_number_is_shown_to_a_person():
     reading = read({**HOTEL_ANSWER, "items": [chairs]}, email)
     assert reading.needs.items[0].quantity == 20
     assert "20 x chair" in reading.to_check[0]
+
+
+@pytest.mark.parametrize("town", [None, "Hamburg"])
+def test_missing_or_invented_town_is_asked(town):
+    reading = read({**HOTEL_ANSWER, "delivery_town": town})
+    assert reading.needs.delivery_town is None
+    assert reading.missing == ["To which town should we deliver?"]
 
 
 def test_date_in_the_past_is_asked_again():

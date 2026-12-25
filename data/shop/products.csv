@@ -1,0 +1,20 @@
+sku,name,type,tags,price,stock,lead_days
+CH-101,Oak dining chair,chair,dining oak wooden,89.00,25,35
+CH-102,Beech dining chair,chair,dining beech wooden,69.00,120,35
+CH-103,Oak lounge chair,chair,lounge oak wooden,219.00,12,42
+CH-201,Black office chair,chair,office black,149.00,60,21
+CH-301,Grey stackable chair,chair,stackable grey,45.00,300,14
+ST-101,Beech bar stool,stool,bar beech wooden,79.00,40,28
+ST-102,Black metal bar stool,stool,bar metal black,65.00,55,28
+TB-101,Square oak table 80 x 80 cm,table,dining square oak wooden,219.00,18,35
+TB-102,Small round café table 60 cm,table,small round cafe,129.00,30,28
+TB-103,Large round oak table 120 cm,table,dining large round oak wooden,389.00,9,42
+TB-104,Long oak table 180 x 90 cm,table,dining long rectangular oak wooden,459.00,14,42
+TB-201,White meeting table 240 cm,table,meeting conference white,690.00,6,35
+DK-101,White office desk 140 cm,desk,office white,199.00,45,21
+DK-102,Height-adjustable desk 160 cm,desk,adjustable standing electric,449.00,20,28
+BN-101,Oak bench 140 cm,bench,oak wooden,179.00,16,35
+SF-101,Grey two-seat sofa,sofa,grey fabric small,590.00,8,49
+SF-102,Black leather three-seat sofa,sofa,black leather large,1190.00,4,56
+SH-101,White shelf 180 cm,shelf,white tall,119.00,35,21
+WD-101,Oak wardrobe with two doors,wardrobe,oak wooden,520.00,10,42
