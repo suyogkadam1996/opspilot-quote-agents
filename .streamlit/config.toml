@@ -5,6 +5,19 @@ headless = true          # don't try to open a browser on the server
 [browser]
 gatherUsageStats = false # don't send usage statistics to Streamlit
 
+# Warm colors for a furniture shop: cream like linen, green like the logo.
 [theme]
 base = "light"
 primaryColor = "#2f6f5e"
+backgroundColor = "#faf4e8"
+secondaryBackgroundColor = "#f0e5d0"
+codeBackgroundColor = "#fffdf8"
+textColor = "#2e2a25"
+borderColor = "#dccdb0"
+baseRadius = "0.6rem"
+
+[theme.sidebar]
+backgroundColor = "#24544a"
+secondaryBackgroundColor = "#2f6f5e"
+textColor = "#ffffff"
+borderColor = "#5b9484"

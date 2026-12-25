@@ -50,7 +50,7 @@ def prepare(database_url: str, visitor: str) -> int:
         return check(Needs(
             is_quote_request=True, contact_name="Paul Krüger", deliver_by=by, delivery_town="Berlin",
             items=[Item(product="meeting table", quantity=2, details="white",
-                        quote="2 white meeting"),
+                        quote="2 white meeting tables"),
                    Item(product="office chair", quantity=16, details="black",
                         quote="16 black office chairs")]), text, today)
 

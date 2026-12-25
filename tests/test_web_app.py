@@ -9,6 +9,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from opspilot.demo import ACCOUNTS, PASSWORD, prepare
+from opspilot.orchestrator import open_orchestrator
 from opspilot.users import save_user, sign_in
 
 APP = str(Path(__file__).parent.parent / "ui" / "app.py")
@@ -191,3 +192,5 @@ def test_visitor_number_is_stored(database, database_url):
     row = database.execute("SELECT status, visitor FROM requests WHERE id = %s", (number,)).fetchone()
     database.commit()
     assert row == ("waiting for approval", visitor)
+    with open_orchestrator(database_url) as office:
+        assert office.progress(number)[0]["draft"]["notes"] == []  # nothing strange for a new visitor
