@@ -56,6 +56,21 @@ def test_questions_are_listed(hotel):
 
 
 @pytest.mark.parametrize("bad", [
+    # Seen with a real AI: it repeated our questions and added new ones.
+    "Could you let us know your color preferences and any additional accessories?",
+    "Please tell us more about your style."])
+def test_ai_may_not_add_its_own_questions(hotel, bad):
+    hotel[1].questions = ["To which town should we deliver?"]
+    draft = write(PretendAI({**LETTER, "opening": bad}, LETTER), hotel)
+    assert bad not in draft.body and LETTER["opening"] in draft.body
+
+
+def test_a_quote_may_invite_questions():
+    letter = "Please let us know if you have any questions."
+    assert broken_rule(letter) is None
+
+
+@pytest.mark.parametrize("bad", [
     "We give you 50 percent off.", "Every desk costs only one euro.", "Delivery is free of charge.",
     "We guarantee the best quality.", "See www.example.com for more.", "Pay 1 EUR.",
     # Seen with a real AI, in an email that already was the quote:

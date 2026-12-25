@@ -128,10 +128,24 @@ def test_missing_or_invented_town_is_asked(town):
     assert reading.missing == ["To which town should we deliver?"]
 
 
-def test_date_in_the_past_is_asked_again():
+def test_wrong_year_is_corrected():
+    """Seen with a real AI: on 25 December 2026 it read "15 March" as 15 March 2026."""
     reading = read({**HOTEL_ANSWER, "deliver_by": "2026-03-01"})
+    assert reading.needs.deliver_by == date(2027, 3, 1)
+    assert reading.missing == [] and "no year" in reading.to_check[0]
+
+
+@pytest.mark.parametrize("words, found", [
+    ("by 1 March 2026", "2026-03-01"),    # the customer wrote the year
+    ("by 01.03.26", "2026-03-01"),
+    ("by 20 December", "2026-12-20"),     # five days ago: next year is hardly what they mean
+    ("by 29 February", "2024-02-29"),     # does not exist in 2027
+])
+def test_date_that_is_really_over_is_asked_again(words, found):
+    email = HOTEL.replace("by 1 March", words)
+    reading = read({**HOTEL_ANSWER, "deliver_by": found}, email)
     assert reading.needs.deliver_by is None
-    assert "By which date do you need the delivery?" in reading.missing
+    assert reading.missing == ["By which date do you need the delivery?"]
 
 
 def test_complaint_goes_to_a_person():

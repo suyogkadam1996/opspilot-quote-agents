@@ -38,7 +38,8 @@ Rules:
 QUOTE = ("a price quote", "the table of prices",
          "This email IS the quote. Never say that a quote will follow.")
 QUESTIONS = ("a few questions, because details are missing", "the list of questions",
-             "There is no quote yet. It follows after the customer's answer.")
+             "Do not ask anything yourself and do not say what is missing. The program lists the "
+             "questions.")
 
 STANDARD = {
     "quote": ("Thank you for your request. We are happy to send you our quote.",
@@ -52,6 +53,9 @@ PROMISES = re.compile(
 # "We look forward to providing you with a quote", in an email that is the quote.
 QUOTE_LATER = re.compile(r"\b(?:forward to|will|soon|shortly|going to) (?:\w+ ){0,2}"
                          r"(?:send|provid|prepar|giv)\w*[^.]{0,40}\bquote", re.IGNORECASE)
+# Extra questions, in an email where our program lists the questions.
+ASKS = re.compile(r"\?|\b(?:could|can|would) you\b|\blet us know\b|"
+                  r"\bplease (?:tell|share|provide|confirm|specify)\b", re.IGNORECASE)
 
 
 class Letter(BaseModel):
@@ -103,8 +107,8 @@ def _ask_ai(client, email: str, kind: str, comment: str | None) -> tuple[str, st
         letter = ask_for_data(client, instructions + again, email, Letter, already_checked=True)
         text = f"{letter.opening} {letter.closing}"
         problem = broken_rule(text, comment)
-        if not problem and kind == "quote" and (later := QUOTE_LATER.search(text)):
-            problem = later.group()
+        if not problem and (found := (QUOTE_LATER if kind == "quote" else ASKS).search(text)):
+            problem = found.group()
         if not problem:
             return letter.opening.strip(), letter.closing.strip()
     raise AIUnavailable(f"the AI wrote '{problem}' and could not correct it.")

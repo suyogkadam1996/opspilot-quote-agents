@@ -133,6 +133,7 @@ def check(needs: Needs, email: str, today: date) -> Reading:
 
     if not real:
         reading.missing.append("Which products do you need, and how many?")
+    _correct_the_year(reading, email, today)
     if needs.deliver_by and needs.deliver_by <= today:
         reading.to_check.append(f"The delivery date {needs.deliver_by} is not in the future.")
         needs.deliver_by = None
@@ -144,6 +145,24 @@ def check(needs: Needs, email: str, today: date) -> Reading:
     if not needs.delivery_town:
         reading.missing.append("To which town should we deliver?")
     return reading
+
+
+def _correct_the_year(reading: Reading, email: str, today: date):
+    """Customers write "15 March" without a year, and an AI may choose a year that is over.
+    Counting years is a job for code: if the email gives no year, we take the next 15 March."""
+    day = reading.needs.deliver_by
+    if day is None or day >= today or re.search(rf"\b{day.year}\b|[./'-]{day:%y}\b", email):
+        return
+    try:
+        coming = day.replace(year=today.year)
+        if coming < today:
+            coming = day.replace(year=today.year + 1)
+    except ValueError:  # 29 February does not exist every year
+        return
+    if (coming - today).days > 335:
+        return  # the date was only just over: probably a mistake, so we ask
+    reading.needs.deliver_by = coming
+    reading.to_check.append(f"The email gives no year for the delivery date. We took {coming}.")
 
 
 def _mentions(text: str, product: str) -> bool:
