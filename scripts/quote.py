@@ -1,6 +1,8 @@
 """Work with price requests. The Orchestrator leads the workers and saves every step.
 
     python scripts/quote.py new data/emails/hotel.txt    a new email arrives
+    python scripts/quote.py new data/emails/hotel.txt --later    only write it down (see worker.py)
+    python scripts/quote.py new data/emails/hotel.txt --again    a second, separate request
     python scripts/quote.py list                         all requests
     python scripts/quote.py show 1001                    everything about one request
     python scripts/quote.py continue 1001                go on where it stopped
@@ -24,11 +26,13 @@ import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 from _show import show_price  # also makes the opspilot folder findable
 
 from opspilot.ai import AIUnavailable
+from opspilot.book import Busy
 from opspilot.orchestrator import (
     APPROVAL,
     CUSTOMER,
@@ -58,10 +62,15 @@ def show(office, number: int) -> None:
     print(f"\nRequest {number}: {request['subject']}\nFrom:   {request['sender']}")
     for step in folder.get("steps", []):
         print(f"Done:   {step}")
-    if request["status"] == STOPPED:
+    if request["status"] == STOPPED or (waiting_for and request["problem"]):
         worker = next((w for w, step in WORKERS.items() if step == waiting_for), waiting_for or "start")
         print(f"Failed: {worker.capitalize()}: {request['problem']}")
-        print(f"\nNothing is lost. Go on with:  python scripts/quote.py continue {number}")
+        if request["next_try_at"]:
+            print(f"\nNothing is lost. worker.py tries again at {request['next_try_at']:%H:%M:%S} UTC.")
+            print(f"Or go on now:  python scripts/quote.py continue {number}")
+        else:
+            print(f"\nStatus: {request['status']}\nNothing is lost. When the cause is repaired:  "
+                  f"python scripts/quote.py continue {number}")
         return
     if request["status"] == APPROVAL:
         draft = folder["draft"]
@@ -94,6 +103,8 @@ parser = argparse.ArgumentParser(description="Work with price requests.")
 actions = parser.add_subparsers(dest="action", required=True)
 new = actions.add_parser("new", help="a new email arrives")
 new.add_argument("file", type=Path)
+new.add_argument("--later", action="store_true", help="only write it down; worker.py does the work")
+new.add_argument("--again", action="store_true", help="a separate request, even if the email is the same")
 actions.add_parser("list", help="all requests")
 for name, text in [("show", "everything about one request"), ("continue", "go on where it stopped")]:
     actions.add_parser(name, help=text).add_argument("number", type=int)
@@ -123,7 +134,15 @@ try:
                 print(f"{r['id']}  {r['status']:<22}{r['subject'][:42]:<44}{r['sender']}")
         else:
             if args.action == "new":
-                args.number = office.receive(read_file(args.file), date.today())
+                args.number, is_new = office.receive(
+                    read_file(args.file), date.today(), str(uuid4()) if args.again else None)
+                if not is_new:
+                    print(f"We already have this email: request {args.number}. No second quote.")
+                    print("For a separate request, add --again.")
+                    sys.exit()
+                if args.later:
+                    print(f"Request {args.number} is written down. The worker does the rest.")
+                    sys.exit()
             if args.action in ("new", "continue"):
                 office.run(args.number)
             elif args.action == "answer":
@@ -131,7 +150,7 @@ try:
             elif args.action != "show":
                 office.decide(args.number, args.action, args.by, args.comment)
             show(office, args.number)
-except (LookupError, ValueError) as problem:
+except (LookupError, ValueError, Busy) as problem:
     sys.exit(str(problem))
 except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
     sys.exit("The tables are missing or old. Run:  python scripts/setup_database.py")

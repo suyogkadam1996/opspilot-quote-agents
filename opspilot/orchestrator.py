@@ -4,7 +4,7 @@ It does no work itself. It
   1. writes down every email before anything else happens,
   2. starts the workers in the right order,
   3. saves the progress after every step,
-  4. when a worker fails, keeps the finished work and can go on from that step later,
+  4. when a worker fails, keeps the finished work and tries that step again later,
   5. stops before anything is sent, and waits until a person has decided.
 
 THE ROUTE
@@ -36,7 +36,7 @@ from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
 from .ai import AIUnavailable, MessageRefused, connect
-from .book import Book
+from .book import WAITS, Book, Busy
 from .catalogue import load_catalogue
 from .pricer import Price, calculate
 from .reader import Reading, read_email
@@ -45,12 +45,13 @@ from .writer import Draft, write_email
 log = logging.getLogger("opspilot")
 
 # The status of a request, in words our team understands.
-WORKING = "working"
 STOPPED = "stopped"
 PERSON = "give to a person"
 APPROVAL = "waiting for approval"
 REJECTED = "rejected"
 CUSTOMER = "waiting for customer"
+# Problems that often go away by themselves. Anything else would fail again in the same way.
+TEMPORARY = (AIUnavailable, psycopg.OperationalError, ConnectionError, TimeoutError)
 SENT = {"quote": "quote sent", "questions": CUSTOMER}
 PAUSES = {"approval": APPROVAL, "answer": CUSTOMER}  # the steps that wait for somebody
 
@@ -199,12 +200,29 @@ class Orchestrator:
         self.book = Book(conn)
         self.route = build_route(workers, self.book, saver)
 
-    def receive(self, email: str, received_on: date) -> int:
-        """Write the email down first. Returns the number of the request."""
-        return self.book.add(email, received_on)
+    def receive(self, email: str, received_on: date, message_id: str | None = None) -> tuple[int, bool]:
+        """Write the email down first. Returns its number, and False if it is already here."""
+        return self.book.add(email, received_on, message_id)
+
+    def work(self) -> Iterator[tuple[int, str]]:
+        """Do everything that is due now. A program calls this again and again."""
+        for request in self.book.due():
+            number = request["id"]
+            try:
+                if request["attempts"] > len(WAITS):  # crashed again and again, without an error
+                    with self.book.reserved(number):
+                        yield number, self.book.fail(number, "The program stopped while working.", True)
+                else:
+                    yield number, self.run(number)
+            except Busy:
+                continue  # another program has it
 
     def run(self, number: int) -> str:
         """Start a request, or go on where it stopped. Returns the new status."""
+        with self.book.reserved(number):
+            return self._run(number)
+
+    def _run(self, number: int) -> str:
         request = self.book.find(number)
         saved = self.route.get_state(self._place(number))
         if not saved.values:
@@ -246,10 +264,11 @@ class Orchestrator:
             raise ValueError("A decision needs a name and one of: approve, change, reject.")
         if decision == "change" and not (comment or "").strip():
             raise ValueError("Please say what should be changed.")
-        self.book.find(number)
-        if not self.book.claim(number, APPROVAL, WORKING):
-            raise ValueError(f"Request {number} is not waiting for approval.")
-        return self._go(number, Command(resume={"decision": decision, "by": by, "comment": comment}))
+        with self.book.reserved(number):
+            if self.book.find(number)["status"] != APPROVAL:
+                raise ValueError(f"Request {number} is not waiting for approval.")
+            return self._go(number, Command(
+                resume={"decision": decision, "by": by, "comment": comment}))
 
     def progress(self, number: int) -> tuple[State, str | None]:
         """The saved folder, and the step that comes next (None = finished)."""
@@ -258,16 +277,16 @@ class Orchestrator:
 
     def _go(self, number: int, folder) -> str:
         """Let LangGraph work until the end, a pause or a problem, and note the result."""
-        self.book.note(number, WORKING)
+        self.book.begin(number)
         try:
             # "sync": the progress is saved before the next worker starts.
             self.route.invoke(folder, self._place(number), durability="sync")
         except Exception as problem:
             # Whatever went wrong, the request stays in the list and can be continued.
-            if not isinstance(problem, (AIUnavailable, psycopg.Error)):
+            temporary = isinstance(problem, TEMPORARY)
+            if not temporary:
                 log.exception("request %s: unexpected problem", number)
-            self.book.note(number, STOPPED, str(problem) or type(problem).__name__)
-            return STOPPED
+            return self.book.fail(number, str(problem) or type(problem).__name__, temporary)
         saved = self.route.get_state(self._place(number))
         if saved.interrupts:
             status = PAUSES[saved.next[0]]

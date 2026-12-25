@@ -1,5 +1,8 @@
 """The office book: requests, decisions and sent emails in PostgreSQL. All SQL about them is here."""
 
+import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date
 from email import message_from_string
 from email.policy import default as modern
@@ -8,18 +11,38 @@ from email.utils import parseaddr
 import psycopg
 
 
+# Seconds to wait after the 1st, 2nd, ... failure. Longer each time, so that a service that is
+# in trouble gets time to recover. After the last one, a person takes over.
+WAITS = [10, 30, 60, 300, 900]
+
+
+class Busy(Exception):
+    """Another program is working on this request right now."""
+
+
 class Book:
     def __init__(self, conn: psycopg.Connection):
         self.conn = conn
 
-    def add(self, email: str, received_on: date) -> int:
-        """Write a new email down. Returns the number of the request."""
+    def add(self, email: str, received_on: date, message_id: str | None = None) -> tuple[int, bool]:
+        """Write a new email down. Returns its number, and False if we already had this email.
+
+        Every email normally carries its own Message-ID. Without one, the same text on the same
+        day counts as the same email.
+        """
         headers = message_from_string(email, policy=modern)
-        return self.conn.execute(
-            "INSERT INTO requests (sender, subject, email, received_on)"
-            " VALUES (%s, %s, %s, %s) RETURNING id",
+        key = message_id or headers["message-id"] or f"{received_on} {email}"
+        fingerprint = hashlib.sha256(str(key).strip().encode()).hexdigest()
+        new = self.conn.execute(
+            "INSERT INTO requests (sender, subject, email, received_on, fingerprint)"
+            " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
             (str(headers["from"] or "unknown"), str(headers["subject"] or "no subject"),
-             email, received_on)).fetchone()["id"]
+             email, received_on, fingerprint)).fetchone()
+        if new:
+            return new["id"], True
+        old = self.conn.execute(
+            "SELECT id FROM requests WHERE fingerprint = %s", (fingerprint,)).fetchone()
+        return old["id"], False
 
     def find(self, number: int) -> dict:
         row = self.conn.execute("SELECT * FROM requests WHERE id = %s", (number,)).fetchone()
@@ -31,17 +54,51 @@ class Book:
         return self.conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
 
     def note(self, number: int, status: str, problem: str | None = None):
+        """The work went well up to here, so the failures are forgotten."""
         self.conn.execute(
-            "UPDATE requests SET status = %s, problem = %s, updated_at = now() WHERE id = %s",
-            (status, problem, number))
+            "UPDATE requests SET status = %s, problem = %s, attempts = 0, next_try_at = NULL,"
+            " updated_at = now() WHERE id = %s", (status, problem, number))
 
-    def claim(self, number: int, old: str, new: str) -> bool:
-        """Change the status only if it is still the old one. If two people click at the same
-        moment, the database lets only one of them win."""
-        done = self.conn.execute(
-            "UPDATE requests SET status = %s, updated_at = now() WHERE id = %s AND status = %s",
-            (new, number, old))
-        return done.rowcount == 1
+    def begin(self, number: int):
+        """Count the attempt BEFORE the work, so a crash of the whole program counts too."""
+        self.conn.execute(
+            "UPDATE requests SET status = 'working', attempts = attempts + 1, next_try_at = NULL,"
+            " updated_at = now() WHERE id = %s", (number,))
+
+    def fail(self, number: int, problem: str, temporary: bool) -> str:
+        """Plan the next try, or give the request to a person. Returns the new status."""
+        attempts = self.find(number)["attempts"]
+        if temporary and attempts <= len(WAITS):
+            status, wait = "stopped", WAITS[attempts - 1]
+        else:
+            status, wait = "give to a person", None
+            if temporary:
+                problem = f"Failed {attempts} times. {problem}"
+        self.conn.execute(
+            "UPDATE requests SET status = %s, problem = %s, updated_at = now(),"
+            " next_try_at = now() + make_interval(secs => %s) WHERE id = %s",
+            (status, problem, wait, number))
+        return status
+
+    def due(self) -> list[dict]:
+        """Requests that need work now: new ones, planned repeats, and work somebody left behind."""
+        return self.conn.execute(
+            "SELECT * FROM requests WHERE status IN ('new', 'working')"
+            " OR (status = 'stopped' AND coalesce(next_try_at, now()) <= now()) ORDER BY id"
+        ).fetchall()
+
+    @contextmanager
+    def reserved(self, number: int) -> Iterator[None]:
+        """Only one program at a time may work on a request. PostgreSQL holds this lock for our
+        connection and frees it by itself if our program dies."""
+        if not self.conn.execute(
+                "SELECT pg_try_advisory_lock(%s) AS mine", (number,)).fetchone()["mine"]:
+            raise Busy(f"Somebody else is working on request {number} right now.")
+        try:
+            yield
+        finally:
+            if not self.conn.closed:
+                self.conn.execute("SELECT pg_advisory_unlock(%s)", (number,))
 
     def add_decision(self, number: int, draft_no: int, answer: dict):
         """Written once per draft, also if this step has to run again after a crash."""

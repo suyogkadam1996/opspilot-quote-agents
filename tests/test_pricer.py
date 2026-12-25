@@ -121,4 +121,5 @@ def test_a_mistake_in_a_file_keeps_the_old_prices(database, tmp_path):
 def test_setup_can_run_twice(database):
     create_tables(database)
     fill_from_files(database)
+    database.commit()  # an open change would keep the tables locked for the next tests
     assert len(load_catalogue(database).products) == 19

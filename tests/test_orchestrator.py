@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -21,6 +22,13 @@ def hotel():
     chairs = Item(product="dining chair", quantity=40, details="oak", quote="40 dining chairs in oak")
     return Reading(Needs(is_quote_request=True, items=[chairs], deliver_by=date(2027, 3, 1),
                          delivery_town="Konstanz"))
+
+
+def arrive(office):
+    """A new email with its own Message-ID, like in real life."""
+    number, is_new = office.receive(EMAIL, TODAY, message_id=str(uuid4()))
+    assert is_new
+    return number
 
 
 class Team:
@@ -71,7 +79,7 @@ def office(database_url, team):
 
 
 def test_all_workers_in_order(office, team):
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.book.find(number)["status"] == "new"  # written down before any work starts
     assert office.run(number) == "waiting for approval"
     assert team.log == ["read", "price", "write"]
@@ -79,7 +87,7 @@ def test_all_workers_in_order(office, team):
 
 
 def test_saved_work_comes_back_exactly(office, team, catalogue):
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     office.run(number)
     folder, waiting_for = office.progress(number)
     assert waiting_for == "approval"
@@ -92,7 +100,7 @@ def test_saved_work_comes_back_exactly(office, team, catalogue):
 def test_broken_pricer_keeps_the_readers_work(office, team, database_url):
     """The important one: no email is read twice, and nothing is lost."""
     team.fail["price"] = AIUnavailable("Pricer is down")
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.run(number) == "stopped"
     assert office.book.find(number)["problem"] == "Pricer is down"
     assert office.progress(number)[1] == "price"
@@ -107,7 +115,7 @@ def test_broken_pricer_keeps_the_readers_work(office, team, database_url):
 
 def test_broken_reader_can_be_continued(office, team):
     team.fail["read"] = AIUnavailable("Sentinel is off")
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.run(number) == "stopped"
     team.fail.clear()
     assert office.run(number) == "waiting for approval"
@@ -116,14 +124,17 @@ def test_broken_reader_can_be_continued(office, team):
 
 def test_unexpected_problem_does_not_lose_the_request(office, team):
     team.fail["price"] = ZeroDivisionError()
-    number = office.receive(EMAIL, TODAY)
-    assert office.run(number) == "stopped"
+    number = arrive(office)
+    # A mistake in our own code would fail again and again, so a person gets it at once.
+    assert office.run(number) == "give to a person"
     assert office.book.find(number)["problem"] == "ZeroDivisionError"
+    team.fail.clear()
+    assert office.run(number) == "waiting for approval"  # after the repair
 
 
 def test_program_killed_in_the_middle(office, team):
     team.fail["price"] = KeyboardInterrupt()  # like pressing Ctrl+C
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     with pytest.raises(KeyboardInterrupt):
         office.run(number)
     assert office.book.find(number)["status"] == "working"
@@ -134,7 +145,7 @@ def test_program_killed_in_the_middle(office, team):
 
 def test_attack_never_reaches_the_pricer(office, team):
     team.fail["read"] = MessageRefused("possible attack")
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.run(number) == "give to a person"
     assert office.book.find(number)["problem"] == "possible attack"
     assert team.log == ["read"]
@@ -142,7 +153,7 @@ def test_attack_never_reaches_the_pricer(office, team):
 
 def test_complaint_never_reaches_the_pricer(office, team):
     team.reading = Reading(Needs(is_quote_request=False))
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.run(number) == "give to a person"
     assert office.book.find(number)["problem"] == "This email is not a request for a price."
     assert team.log == ["read"]
@@ -151,7 +162,7 @@ def test_complaint_never_reaches_the_pricer(office, team):
 def test_missing_details_still_go_to_the_pricer(office, team):
     team.reading.needs.delivery_town = None
     team.reading.missing.append("To which town should we deliver?")
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     assert office.run(number) == "waiting for approval"
     assert office.progress(number)[0]["draft"]["kind"] == "questions"
     assert office.decide(number, "approve", "Nina") == "waiting for customer"
@@ -159,14 +170,14 @@ def test_missing_details_still_go_to_the_pricer(office, team):
 
 
 def test_finished_request_is_not_done_again(office, team):
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     office.run(number)
     assert office.run(number) == "waiting for approval"
     assert team.log == ["read", "price", "write"]
 
 
 def test_requests_do_not_mix(office, team):
-    first, second = office.receive(EMAIL, TODAY), office.receive(EMAIL, TODAY)
+    first, second = arrive(office), arrive(office)
     office.run(first)
     assert office.book.find(second)["status"] == "new" and office.progress(second)[0] == {}
 
@@ -180,7 +191,7 @@ def test_unknown_number(office):
 
 @pytest.fixture
 def waiting(office):
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     office.run(number)
     return number
 
@@ -273,7 +284,7 @@ def test_request_from_the_shorter_old_route_can_go_on(office, team):
 
     from opspilot.orchestrator import State
 
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     price = calculate(hotel(), team.catalogue, TODAY)
     old = StateGraph(State)
     old.add_node("read", lambda s: {"reading": READING.dump_python(hotel(), mode="json")})
@@ -299,7 +310,7 @@ def asked(office, team):
     """The town was missing, and Nina approved our question."""
     team.reading.needs.delivery_town = None
     team.reading.missing.append(QUESTION)
-    number = office.receive(EMAIL, TODAY)
+    number = arrive(office)
     office.run(number)
     assert office.decide(number, "approve", "Nina") == "waiting for customer"
     team.reading = hotel()  # with the answer, the Reader finds the town
