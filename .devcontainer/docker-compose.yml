@@ -1,0 +1,27 @@
+# Two containers that start together:
+#   app -> the code and the terminal
+#   db  -> PostgreSQL, for the catalogue, the quotes and Sentinel
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/python:1-3.12-bookworm
+    volumes:
+      - ../..:/workspaces:cached
+    command: sleep infinity
+    environment:
+      DATABASE_URL: postgresql://opspilot:opspilot@db:5432/opspilot
+    depends_on:
+      - db
+
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      # Local development only: this database can't be reached from the internet.
+      POSTGRES_USER: opspilot
+      POSTGRES_PASSWORD: opspilot
+      POSTGRES_DB: opspilot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

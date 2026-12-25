@@ -1,1 +1,30 @@
-# opspilot-quote-agents
+# OpsPilot
+
+Turns a customer's email into a finished quote: it reads the request, calculates the price,
+writes the quote, and waits for a person to approve it. Built for OakRoom Furniture, a
+fictional shop that sells furniture to hotels, cafés and offices.
+
+> In development. Working today: the Reader, which turns an email into a checked list of needs.
+
+## What works now
+
+- Finds products, quantities, delivery date and place in a free-text email
+- Asks for missing details instead of guessing
+- Removes products whose words are not in the email
+- Hands complaints and suspicious emails to a person
+- Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
+
+## Run it yourself
+
+Open the repository in GitHub Codespaces with a `GROQ_API_KEY` or `GEMINI_API_KEY` secret.
+
+```bash
+bash scripts/start_sentinel.sh                       # terminal 1: the AI gateway
+python scripts/read_email.py data/emails/hotel.txt   # terminal 2: read one email
+python -m pytest                                     # tests, no AI key needed
+```
+
+## Documents
+
+- [Customer brief](docs/customer-brief.md): the problem and how success is measured
+- [Decision 0001](docs/decisions/0001-fixed-route-with-ai-workers.md): a fixed route with one worker per step

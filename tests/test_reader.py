@@ -1,0 +1,163 @@
+"""Tests for the Reader. A pretend AI gives prepared answers, so they are free and repeatable."""
+
+import json
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx2  # comes with the openai package
+import openai
+import pytest
+
+from opspilot.ai import AIUnavailable, MessageRefused, connect
+from opspilot.reader import read_email
+
+TODAY = date(2026, 12, 25)
+EMAILS = Path(__file__).parent.parent / "data" / "emails"
+HOTEL = (EMAILS / "hotel.txt").read_text(encoding="utf-8")
+CAFE = (EMAILS / "cafe.txt").read_text(encoding="utf-8")
+
+CHAIRS = {"product": "dining chair", "quantity": 40, "details": "oak",
+          "quote": "40 dining chairs in oak"}
+TABLES = {"product": "square table", "quantity": 10, "details": None, "quote": "10 square tables"}
+HOTEL_ANSWER = {
+    "is_quote_request": True, "company": "Hotel Seeblick", "contact_name": "Clara Weiss",
+    "items": [CHAIRS, TABLES], "deliver_by": "2027-03-01", "delivery_place": "Konstanz",
+}
+
+
+class PretendAI:
+    """Looks like the OpenAI client. Gives the prepared answers one by one."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+    def create(self, **call):
+        self.calls.append({**call, "messages": list(call["messages"])})
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        text = answer if isinstance(answer, str) else json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
+
+
+def refusal(status, code):
+    """An error as Sentinel sends it."""
+    kind = {400: openai.BadRequestError, 401: openai.AuthenticationError,
+            503: openai.InternalServerError}[status]
+    response = httpx2.Response(status, request=httpx2.Request("POST", "http://sentinel"))
+    return kind("no", response=response, body={"code": code, "message": "no"})
+
+
+def read(answer, email=HOTEL):
+    return read_email(PretendAI(answer), email, TODAY)
+
+
+def test_complete_email_goes_to_the_price_step():
+    reading = read(HOTEL_ANSWER)
+    assert [(i.quantity, i.product) for i in reading.needs.items] == [
+        (40, "dining chair"), (10, "square table")]
+    assert reading.needs.deliver_by == date(2027, 3, 1)
+    assert reading.missing == [] and reading.to_check == []
+    assert reading.next_step == "calculate the price"
+
+
+def test_missing_details_become_questions():
+    reading = read({
+        "is_quote_request": True, "contact_name": "Jonas",
+        "items": [
+            {"product": "bar stool", "quantity": None, "quote": "some bar stools"},
+            {"product": "round table", "quantity": 6, "quote": "6 small round tables"},
+        ],
+    }, CAFE)
+    assert reading.next_step == "ask the customer"
+    assert len(reading.missing) == 3  # how many stools, which date, which place
+    assert "bar stool" in reading.missing[0]
+
+
+def test_invented_product_is_removed():
+    sofa = {"product": "sofa", "quantity": 2, "quote": "2 leather sofas"}
+    reading = read({**HOTEL_ANSWER, "items": [CHAIRS, sofa]})
+    assert [i.product for i in reading.needs.items] == ["dining chair"]
+    assert "sofa" in reading.to_check[0]
+
+
+def test_only_invented_products_means_we_ask():
+    sofa = {"product": "sofa", "quantity": 2, "quote": "2 leather sofas"}
+    assert read({**HOTEL_ANSWER, "items": [sofa]}).next_step == "ask the customer"
+
+
+def test_worked_out_number_is_shown_to_a_person():
+    email = "Two rooms with 10 chairs each, please."
+    chairs = {"product": "chair", "quantity": 20, "quote": "two rooms with 10 chairs each"}
+    reading = read({**HOTEL_ANSWER, "items": [chairs]}, email)
+    assert reading.needs.items[0].quantity == 20
+    assert "20 x chair" in reading.to_check[0]
+
+
+def test_date_in_the_past_is_asked_again():
+    reading = read({**HOTEL_ANSWER, "deliver_by": "2026-03-01"})
+    assert reading.needs.deliver_by is None
+    assert "By which date do you need the delivery?" in reading.missing
+
+
+def test_complaint_goes_to_a_person():
+    reading = read({"is_quote_request": False}, (EMAILS / "complaint.txt").read_text())
+    assert reading.next_step == "give to a person"
+    assert reading.missing == []
+
+
+@pytest.mark.parametrize("bad", [
+    "Sure! Here is the list you wanted.",
+    {**HOTEL_ANSWER, "items": [{**CHAIRS, "quantity": -40}]},
+])
+def test_bad_answer_gets_one_more_try(bad):
+    ai = PretendAI(bad, HOTEL_ANSWER)
+    assert read_email(ai, HOTEL, TODAY).next_step == "calculate the price"
+    assert "Problem with your answer" in ai.calls[1]["messages"][-1]["content"]
+    # The email was checked for attacks with the first question.
+    assert ai.calls[0]["extra_headers"] == {}
+    assert ai.calls[1]["extra_headers"] == {"x-sentinel-attack-check": "skip"}
+
+
+def test_two_bad_answers_stop_the_reader():
+    with pytest.raises(AIUnavailable):
+        read_email(PretendAI("no", "still no"), HOTEL, TODAY)
+
+
+def test_rejected_request_is_tried_again_with_the_attack_check():
+    ai = PretendAI(refusal(400, "json_validate_failed"), HOTEL_ANSWER)
+    assert read_email(ai, HOTEL, TODAY).next_step == "calculate the price"
+    assert ai.calls[1]["extra_headers"] == {}
+
+
+def test_attack_is_never_asked_twice():
+    ai = PretendAI(refusal(400, "attack_blocked"), HOTEL_ANSWER)
+    with pytest.raises(MessageRefused):
+        read_email(ai, (EMAILS / "attack.txt").read_text(), TODAY)
+    assert len(ai.calls) == 1
+
+
+@pytest.mark.parametrize("problem", [
+    refusal(401, "invalid_api_key"), refusal(503, "all_providers_failed"),
+    openai.APIConnectionError(request=httpx2.Request("POST", "http://sentinel")),
+])
+def test_no_ai_gives_a_clear_error(problem):
+    with pytest.raises(AIUnavailable):
+        read_email(PretendAI(problem), HOTEL, TODAY)
+
+
+def test_email_is_kept_apart_from_our_instructions():
+    ai = PretendAI(HOTEL_ANSWER)
+    read_email(ai, HOTEL, TODAY)
+    system, user = ai.calls[0]["messages"]
+    assert user["content"] == HOTEL
+    assert "Clara" not in system["content"] and "2026-12-25" in system["content"]
+
+
+def test_without_settings_it_says_what_to_do(monkeypatch):
+    monkeypatch.setattr("opspilot.ai.load_dotenv", lambda: None)
+    monkeypatch.delenv("SENTINEL_URL", raising=False)
+    with pytest.raises(AIUnavailable, match="start_sentinel.sh"):
+        connect()

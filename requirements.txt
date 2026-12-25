@@ -1,0 +1,5 @@
+# Exact versions on purpose: a new release is only used after we choose it.
+openai==3.76.1
+pydantic==2.14.4
+python-dotenv==1.2.4
+pytest==9.2.0
