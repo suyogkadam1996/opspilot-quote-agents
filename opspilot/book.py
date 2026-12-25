@@ -10,6 +10,9 @@ from email.utils import parseaddr
 
 import psycopg
 
+from .pricer import Price
+from .reader import Needs
+
 
 # Seconds to wait after the 1st, 2nd, ... failure. Longer each time, so that a service that is
 # in trouble gets time to recover. After the last one, a person takes over.
@@ -140,6 +143,32 @@ class Book:
     def answers(self, number: int) -> list[dict]:
         return self.conn.execute(
             "SELECT * FROM answers WHERE request_id = %s ORDER BY id", (number,)).fetchall()
+
+    def add_order(self, number: int, draft_no: int, needs: Needs, price: Price):
+        """Store the accepted quote. Running this twice makes one order."""
+        new = self.conn.execute(
+            "INSERT INTO orders (request_id, draft_no, deliver_by, town, delivery, net, vat, total)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (request_id) DO NOTHING",
+            (number, draft_no, needs.deliver_by, needs.delivery_town, price.delivery, price.net,
+             price.vat, price.total))
+        if new.rowcount == 0:
+            return
+        for line in price.lines:
+            self.conn.execute(
+                "INSERT INTO order_lines VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                # The same product twice in one email: add the lines together.
+                " ON CONFLICT (request_id, sku) DO UPDATE SET"
+                " quantity = order_lines.quantity + excluded.quantity,"
+                " total = order_lines.total + excluded.total",
+                (number, line.product.sku, line.product.name, line.quantity, line.product.price,
+                 line.discount_percent, line.total))
+
+    def order(self, number: int) -> dict | None:
+        return self.conn.execute("SELECT * FROM orders WHERE request_id = %s", (number,)).fetchone()
+
+    def order_lines(self, number: int) -> list[dict]:
+        return self.conn.execute(
+            "SELECT * FROM order_lines WHERE request_id = %s ORDER BY sku", (number,)).fetchall()
 
     def sent(self, number: int) -> list[dict]:
         return self.conn.execute(

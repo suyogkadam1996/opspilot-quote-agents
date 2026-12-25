@@ -8,6 +8,7 @@
     python scripts/quote.py continue 1001                go on where it stopped
 
     python scripts/quote.py answer 1002 data/emails/cafe_answer.txt   the customer answers
+    python scripts/quote.py answer 1003 data/emails/hotel_yes.txt     ... or accepts our quote
 
 The sales manager decides about each draft:
     python scripts/quote.py approve 1001
@@ -36,7 +37,9 @@ from opspilot.book import Busy
 from opspilot.orchestrator import (
     APPROVAL,
     CUSTOMER,
+    PERSON,
     PRICE,
+    QUOTED,
     READING,
     STOPPED,
     open_orchestrator,
@@ -44,7 +47,8 @@ from opspilot.orchestrator import (
 )
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
-WORKERS = {"reader": "read", "pricer": "price", "writer": "write", "sender": "send"}
+WORKERS = {"reader": "read", "pricer": "price", "writer": "write", "sender": "send",
+           "reply-reader": "read_reply"}
 
 
 def broken(*_):
@@ -78,7 +82,8 @@ def show(office, number: int) -> None:
         for note in draft["notes"]:
             print(f"Note for you: {note}")
         print(f"\nNOT SENT YET. Decide:  python scripts/quote.py approve {number}")
-        print(f"                       python scripts/quote.py change {number} \"what to change\"")
+        if draft["kind"] != "order":
+            print(f"                       python scripts/quote.py change {number} \"what to change\"")
         print(f"                       python scripts/quote.py reject {number} \"why\"")
         return
     for mail in office.book.sent(number):
@@ -86,10 +91,17 @@ def show(office, number: int) -> None:
     if "price" in folder and "draft" not in folder:
         show_price(READING.validate_python(folder["reading"]).needs,
                    PRICE.validate_python(folder["price"]))
+    if order := office.book.order(number):
+        print(f"\nORDER {number}, to deliver to {order['town']} by {order['deliver_by']}")
+        for line in office.book.order_lines(number):
+            print(f"  {line['quantity']:>4} x {line['sku']}  {line['name']:<40}{line['total']:>10,.2f} EUR")
+        print(f"  Total with delivery and VAT{order['total']:>37,.2f} EUR")
+    if request["status"] == PERSON and (answers := office.book.answers(number)):
+        print(f"\nThe customer wrote:\n{answers[-1]['email'].strip()}\n")
     if request["problem"]:
         print(f"Reason: {request['problem']}")
     print(f"\nStatus: {request['status']}")
-    if request["status"] == CUSTOMER:
+    if request["status"] in (CUSTOMER, QUOTED):
         print(f"When the answer arrives:  python scripts/quote.py answer {number} FILE")
 
 
@@ -115,7 +127,7 @@ for name, text in [("approve", "send the draft"), ("change", "ask for a new draf
     decide.add_argument("comment", nargs=None if name == "change" else "?")
     # Only a name for now. The web app will know who is signed in.
     decide.add_argument("--by", default="Nina", help="who decides")
-answer = actions.add_parser("answer", help="the customer answers our questions")
+answer = actions.add_parser("answer", help="the customer answers our questions or our quote")
 answer.add_argument("number", type=int)
 answer.add_argument("file", type=Path)
 for name in ("new", "continue", "approve", "change", "answer"):

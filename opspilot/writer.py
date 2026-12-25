@@ -69,10 +69,11 @@ class Letter(BaseModel):
 class Draft:
     """A finished email that waits for a person's decision."""
 
-    kind: str     # "quote" or "questions"
+    kind: str     # "quote", "questions" or "order"
     subject: str
     body: str
     notes: list[str] = field(default_factory=list)  # for our team, never sent
+    valid_until: date | None = None                 # only for a quote
 
 
 def write_email(client, email: str, reading: Reading, price: Price, today: date,
@@ -86,13 +87,31 @@ def write_email(client, email: str, reading: Reading, price: Price, today: date,
         opening, closing = STANDARD[kind]
         notes.append(f"Standard sentences used: {problem}")
 
-    facts = _price_table(reading.needs, price, today) if kind == "quote" else _questions(price)
-    name = reading.needs.contact_name
-    body = "\n\n".join([
-        f"Dear {name}," if name else "Hello,", opening, facts, closing,
-        f"Kind regards,\n{SHOP}, sales team"])
-    subject = f"Your quote {number}" if kind == "quote" else f"Questions about your request {number}"
-    return Draft(kind, f"{subject} from {SHOP}", body, notes)
+    if kind == "questions":
+        return Draft(kind, f"Questions about your request {number} from {SHOP}",
+                     _letter(reading.needs, opening, _questions(price), closing), notes)
+    valid_until = today + timedelta(days=VALID_DAYS)
+    facts = (f"{_price_table(reading.needs, price)}\n\nWe can deliver by {_day(reading.needs.deliver_by)}."
+             f"\nThis quote is valid until {_day(valid_until)}.")
+    return Draft(kind, f"Your quote {number} from {SHOP}",
+                 _letter(reading.needs, opening, facts, closing), notes, valid_until)
+
+
+def write_confirmation(reading: Reading, price: Price, number: int, reply: str) -> Draft:
+    """The order confirmation. No AI here: this email makes a sale final."""
+    needs = reading.needs
+    facts = (f"{_price_table(needs, price)}\n\n"
+             f"We will deliver to {needs.delivery_town} by {_day(needs.deliver_by)}.")
+    body = _letter(needs, "Thank you for your order. We confirm:", facts,
+                   "If anything is not right, please reply to this email.")
+    return Draft("order", f"Order confirmation {number} from {SHOP}", body,
+                 [f"The customer wrote: '{' '.join(reply.split())}'",
+                  "Approving creates the order."])
+
+
+def _letter(needs: Needs, *parts: str) -> str:
+    greeting = f"Dear {needs.contact_name}," if needs.contact_name else "Hello,"
+    return "\n\n".join([greeting, *parts, f"Kind regards,\n{SHOP}, sales team"])
 
 
 def _ask_ai(client, email: str, kind: str, comment: str | None) -> tuple[str, str]:
@@ -124,7 +143,7 @@ def broken_rule(text: str, comment: str | None = None) -> str | None:
     return found.group() if found else None
 
 
-def _price_table(needs: Needs, price: Price, today: date) -> str:
+def _price_table(needs: Needs, price: Price) -> str:
     def row(text: str, amount) -> str:
         return f"{text:<54}{amount:>10,.2f} EUR"
 
@@ -138,9 +157,7 @@ def _price_table(needs: Needs, price: Price, today: date) -> str:
         row(f"VAT {VAT_PERCENT}%", price.vat),
         row("Total", price.total),
     ]
-    return ("\n".join(rows)
-            + f"\n\nWe can deliver by {_day(needs.deliver_by)}."
-            + f"\nThis quote is valid until {_day(today + timedelta(days=VALID_DAYS))}.")
+    return "\n".join(rows)
 
 
 def _questions(price: Price) -> str:

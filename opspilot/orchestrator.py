@@ -7,13 +7,17 @@ It does no work itself. It
   4. when a worker fails, keeps the finished work and tries that step again later,
   5. stops before anything is sent, and waits until a person has decided.
 
-THE ROUTE
+THE ROUTE, from the email to the quote
   start -> read -> price -> write -> approval -> send -> end
             ^ \\       \\       ^          |  \\       \\
             |  \\       \\      +- change -+   \\       \\
             |   +-------+-> end               +-> end  +-> answer (only after questions)
             |     (a person takes over)     (rejected)       |
             +------------------------------------------------+
+
+  and from the quote to the order
+  send -> reply -> read_reply -> confirm -> approval -> send -> end
+                       \\-> end   (the customer says no, or a person must answer)
 
 The route is a LangGraph graph: "nodes" are the steps, "edges" are the arrows between them.
 A "checkpoint" is the saved progress after a step, like a saved game. While we wait for a person,
@@ -25,7 +29,7 @@ import operator
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, TypedDict
 
 import psycopg
@@ -40,7 +44,8 @@ from .book import WAITS, Book, Busy
 from .catalogue import load_catalogue
 from .pricer import Price, calculate
 from .reader import Reading, read_email
-from .writer import Draft, write_email
+from .replies import Reply, read_reply
+from .writer import VALID_DAYS, Draft, write_confirmation, write_email
 
 log = logging.getLogger("opspilot")
 
@@ -52,8 +57,10 @@ REJECTED = "rejected"
 CUSTOMER = "waiting for customer"
 # Problems that often go away by themselves. Anything else would fail again in the same way.
 TEMPORARY = (AIUnavailable, psycopg.OperationalError, ConnectionError, TimeoutError)
-SENT = {"quote": "quote sent", "questions": CUSTOMER}
-PAUSES = {"approval": APPROVAL, "answer": CUSTOMER}  # the steps that wait for somebody
+QUOTED = "quote sent"
+DECLINED = "customer said no"
+SENT = {"quote": QUOTED, "questions": CUSTOMER, "order": "order created"}
+PAUSES = {"approval": APPROVAL, "answer": CUSTOMER, "reply": QUOTED}  # the steps that wait for somebody
 
 # Translate our objects to plain data and back, because progress is stored in the database.
 READING, PRICE, DRAFT = TypeAdapter(Reading), TypeAdapter(Price), TypeAdapter(Draft)
@@ -72,6 +79,8 @@ class State(TypedDict, total=False):
     comment: str | None                              # what the manager wants changed
     questions: list[str]                             # what we asked the customer
     answers_read: int
+    reply: str                                       # what the customer wrote about our quote
+    replied_on: str
     next_step: str
     reason: str | None                               # why a person must take over
     steps: Annotated[list[str], operator.add]        # each worker ADDS a line to this list
@@ -84,6 +93,7 @@ class Workers:
     read: Callable[[str, date, list[str]], Reading]
     price: Callable[[Reading], Price]
     write: Callable[[str, Reading, Price, int, str | None], Draft]
+    read_reply: Callable[[str], Reply]
     send: Callable[[Book, int, int, Draft], None] = (
         lambda book, number, draft_no, draft: book.send(number, draft_no, draft.subject, draft.body))
 
@@ -99,7 +109,7 @@ def real_workers(database_url: str) -> Workers:
     def write(email: str, reading: Reading, price: Price, number: int, comment: str | None) -> Draft:
         return write_email(connect(), email, reading, price, date.today(), number, comment)
 
-    return Workers(read, price, write)
+    return Workers(read, price, write, lambda email: read_reply(connect(), email))
 
 
 def build_route(workers: Workers, book: Book, saver):
@@ -152,8 +162,16 @@ def build_route(workers: Workers, book: Book, saver):
 
     def send(state: State) -> State:
         draft = DRAFT.validate_python(state["draft"])
-        workers.send(book, state["number"], state["draft_no"], draft)
-        return {"next_step": SENT[draft.kind], "steps": ["Email sent (saved in the outbox)"]}
+        steps = ["Email sent (saved in the outbox)"]
+        # A transaction: the confirmation and the order are both saved, or neither.
+        with book.conn.transaction():
+            workers.send(book, state["number"], state["draft_no"], draft)
+            if draft.kind == "order":
+                book.add_order(state["number"], state["draft_no"],
+                               READING.validate_python(state["reading"]).needs,
+                               PRICE.validate_python(state["price"]))
+                steps.append("Order created")
+        return {"next_step": SENT[draft.kind], "steps": steps}
 
     def answer(state: State) -> State:
         # The second pause: now we wait for the customer. The answer is added to the first email,
@@ -166,8 +184,42 @@ def build_route(workers: Workers, book: Book, saver):
             "steps": ["Customer: answered"],
         }
 
+    def reply(state: State) -> State:
+        # The third pause: the customer thinks about our quote.
+        answer = interrupt("Waiting for the customer's decision.")
+        return {"reply": answer["email"], "replied_on": answer["received_on"],
+                "answers_read": state.get("answers_read", 0) + 1, "comment": None,
+                "steps": ["Customer: replied to the quote"]}
+
+    def read_the_reply(state: State) -> State:
+        try:
+            result = workers.read_reply(state["reply"])
+        except MessageRefused as problem:
+            return {"next_step": PERSON, "reason": str(problem), "steps": ["Reply Reader: refused"]}
+        steps = [f"Reply Reader: {result.decision} ('{' '.join(result.quote.split())}')"]
+        if result.decision == "decline":
+            return {"next_step": DECLINED, "steps": steps}
+        if result.decision == "other":
+            return {"next_step": PERSON, "reason": "The customer did not simply say yes or no.",
+                    "steps": steps}
+        valid_until = DRAFT.validate_python(state["draft"]).valid_until
+        if valid_until is None:  # a quote from before we stored this date
+            valid_until = book.sent(state["number"])[-1]["sent_at"].date() + timedelta(days=VALID_DAYS)
+        if date.fromisoformat(state["replied_on"]) > valid_until:
+            return {"next_step": PERSON, "steps": steps,
+                    "reason": f"The customer said yes, but the quote was valid until {valid_until}."}
+        return {"next_step": "confirm", "steps": steps}
+
+    def confirm(state: State) -> State:
+        draft = write_confirmation(READING.validate_python(state["reading"]),
+                                   PRICE.validate_python(state["price"]), state["number"],
+                                   state["reply"].partition("\n\n")[2] or state["reply"])
+        draft_no = state["draft_no"] + 1
+        return {"draft": DRAFT.dump_python(draft, mode="json"), "draft_no": draft_no,
+                "steps": [f"Order confirmation: draft {draft_no}"]}
+
     def after_sending(state: State) -> str:
-        return "answer" if state["next_step"] == CUSTOMER else END
+        return {CUSTOMER: "answer", QUOTED: "reply"}.get(state["next_step"], END)
 
     def after_reading(state: State) -> str:
         # With missing details we still go to the Pricer: it may have questions too, and the
@@ -182,7 +234,8 @@ def build_route(workers: Workers, book: Book, saver):
 
     route = StateGraph(State)
     for name, step in [("read", read), ("price", price), ("write", write),
-                       ("approval", approval), ("send", send), ("answer", answer)]:
+                       ("approval", approval), ("send", send), ("answer", answer),
+                       ("reply", reply), ("read_reply", read_the_reply), ("confirm", confirm)]:
         route.add_node(name, step)
     route.add_edge(START, "read")
     route.add_conditional_edges("read", after_reading, ["price", END])
@@ -190,8 +243,13 @@ def build_route(workers: Workers, book: Book, saver):
     route.add_edge("write", "approval")
     route.add_conditional_edges("approval", after_approval, ["send", "write", END])
     # The only arrow to "send" starts at "approval".
-    route.add_conditional_edges("send", after_sending, ["answer", END])
+    route.add_conditional_edges("send", after_sending, ["answer", "reply", END])
     route.add_edge("answer", "read")
+    route.add_edge("reply", "read_reply")
+    route.add_conditional_edges(
+        "read_reply", lambda state: "confirm" if state["next_step"] == "confirm" else END,
+        ["confirm", END])
+    route.add_edge("confirm", "approval")
     return route.compile(checkpointer=saver)
 
 
@@ -229,7 +287,7 @@ class Orchestrator:
             return self._go(number, {"number": number, "email": request["email"],
                                      "received_on": request["received_on"].isoformat()})
         if saved.interrupts:
-            if saved.next[0] == "answer":
+            if saved.next[0] in ("answer", "reply"):
                 new = self.book.answers(number)[saved.values.get("answers_read", 0):]
                 if new:
                     return self._go(number, Command(resume={
@@ -243,20 +301,21 @@ class Orchestrator:
             # Finished before the Writer existed: go on after the Pricer, on today's route.
             self.route.update_state(self._place(number), {"number": number}, as_node="price")
             return self._go(number, None)
-        if saved.values["next_step"] == CUSTOMER:
-            # Its questions were sent before we could take in answers.
+        if saved.values["next_step"] in (CUSTOMER, QUOTED):
+            # Its email was sent before the route could wait for the customer.
             self.route.update_state(self._place(number), {}, as_node="send")
             return self._go(number, None)
         return request["status"]
 
     def answer(self, number: int, email: str, received_on: date) -> str:
-        """The customer has answered our questions. Returns the new status."""
-        if self.book.find(number)["status"] != CUSTOMER:
+        """The customer has answered our questions or our quote. Returns the new status."""
+        before = self.book.find(number)["status"]
+        if before not in (CUSTOMER, QUOTED):
             raise ValueError(f"Request {number} is not waiting for an answer.")
         self.book.add_answer(number, email, received_on)  # written down first, as always
         status = self.run(number)
         # A request on the older route first had to reach the waiting step.
-        return self.run(number) if status == CUSTOMER else status
+        return self.run(number) if status == before else status
 
     def decide(self, number: int, decision: str, by: str, comment: str | None = None) -> str:
         """A person has decided: "approve", "change" or "reject". Returns the new status."""
@@ -267,6 +326,8 @@ class Orchestrator:
         with self.book.reserved(number):
             if self.book.find(number)["status"] != APPROVAL:
                 raise ValueError(f"Request {number} is not waiting for approval.")
+            if decision == "change" and self.progress(number)[0]["draft"]["kind"] == "order":
+                raise ValueError("An order confirmation can't be changed, only approved or rejected.")
             return self._go(number, Command(
                 resume={"decision": decision, "by": by, "comment": comment}))
 

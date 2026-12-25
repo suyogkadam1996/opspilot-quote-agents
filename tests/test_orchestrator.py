@@ -1,7 +1,7 @@
 """Tests for the Orchestrator, with pretend workers and a real database."""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +12,7 @@ from opspilot.ai import AIUnavailable, MessageRefused
 from opspilot.orchestrator import DRAFT, PRICE, READING, Workers, open_orchestrator
 from opspilot.pricer import calculate
 from opspilot.reader import Item, Needs, Reading
+from opspilot.replies import Reply
 from opspilot.writer import Draft
 
 TODAY = date(2026, 12, 25)
@@ -37,6 +38,7 @@ class Team:
     def __init__(self, catalogue, reading=None):
         self.catalogue, self.reading = catalogue, reading or hotel()
         self.log, self.fail = [], {}
+        self.reply = Reply(decision="accept", quote="We accept your quote")
 
     def _work(self, name):
         self.log.append(name)
@@ -56,7 +58,12 @@ class Team:
     def write(self, email, reading, price, number, comment):
         self._work("write")
         kind = "quote" if price.next_step == "write the quote" else "questions"
-        return Draft(kind, f"Quote {number}", f"Total {price.total}. {comment or ''}")
+        return Draft(kind, f"Quote {number}", f"Total {price.total}. {comment or ''}",
+                     valid_until=TODAY + timedelta(days=14))
+
+    def read_reply(self, email):
+        self._work("read_reply")
+        return self.reply
 
     def send(self, book, number, draft_no, draft):
         self._work("send")
@@ -64,7 +71,7 @@ class Team:
 
     @property
     def workers(self):
-        return Workers(self.read, self.price, self.write, self.send)
+        return Workers(self.read, self.price, self.write, self.read_reply, self.send)
 
 
 @pytest.fixture
@@ -373,3 +380,79 @@ def test_questions_sent_on_the_older_route_can_be_answered(office, team, asked):
     office.route.update_state(office._place(asked), None, as_node="__end__")
     assert office.progress(asked)[1] is None
     assert office.answer(asked, ANSWER, TODAY) == "waiting for approval"
+
+
+# ---- The customer decides about our quote ----
+
+YES = "From: Clara Weiss <clara.weiss@hotel-seeblick.example>\nSubject: Re\n\nWe accept your quote."
+
+
+@pytest.fixture
+def quoted(office, waiting):
+    assert office.decide(waiting, "approve", "Nina") == "quote sent"
+    return waiting
+
+
+def test_yes_becomes_an_order_after_approval(office, quoted):
+    assert office.answer(quoted, YES, TODAY) == "waiting for approval"
+    draft = office.progress(quoted)[0]["draft"]
+    assert draft["kind"] == "order" and "3,955.56 EUR" in draft["body"]
+    assert "We accept your quote." in draft["notes"][0]
+    assert office.book.order(quoted) is None  # not without Nina
+    assert office.decide(quoted, "approve", "Nina") == "order created"
+    order = office.book.order(quoted)
+    assert (str(order["total"]), order["town"]) == ("3955.56", "Konstanz")
+    [line] = office.book.order_lines(quoted)
+    assert (line["sku"], line["quantity"], str(line["total"])) == ("CH-101", 40, "3204.00")
+    assert office.run(quoted) == "order created"
+    with pytest.raises(ValueError, match="not waiting"):
+        office.answer(quoted, YES, TODAY)
+
+
+@pytest.mark.parametrize("decision, status", [
+    ("decline", "customer said no"), ("other", "give to a person")])
+def test_everything_else_is_no_order(office, team, quoted, decision, status):
+    team.reply = Reply(decision=decision, quote="no")
+    assert office.answer(quoted, YES, TODAY) == status
+    assert office.book.order(quoted) is None and len(office.book.sent(quoted)) == 1
+
+
+@pytest.mark.parametrize("day, status", [
+    (14, "waiting for approval"), (15, "give to a person")])
+def test_yes_counts_only_while_the_quote_is_valid(office, quoted, day, status):
+    assert office.answer(quoted, YES, TODAY + timedelta(days=day)) == status
+    if day == 15:
+        assert "valid until 2027-01-08" in office.book.find(quoted)["problem"]
+
+
+def test_rejected_confirmation_makes_no_order(office, quoted):
+    office.answer(quoted, YES, TODAY)
+    assert office.decide(quoted, "reject", "Nina", "Call them first") == "rejected"
+    assert office.book.order(quoted) is None
+
+
+def test_confirmation_cannot_be_changed(office, quoted):
+    office.answer(quoted, YES, TODAY)
+    with pytest.raises(ValueError, match="can't be changed"):
+        office.decide(quoted, "change", "Nina", "Make it 1 euro")
+    assert office.decide(quoted, "approve", "Nina") == "order created"
+
+
+def test_order_and_confirmation_are_saved_together(office, team, quoted, monkeypatch):
+    office.answer(quoted, YES, TODAY)
+    original = office.book.add_order
+    monkeypatch.setattr(office.book, "add_order", lambda *a: (_ for _ in ()).throw(ConnectionError()))
+    assert office.decide(quoted, "approve", "Nina") == "stopped"
+    assert len(office.book.sent(quoted)) == 1  # only the quote: no confirmation without an order
+    monkeypatch.setattr(office.book, "add_order", original)
+    assert office.run(quoted) == "order created"
+    assert len(office.book.sent(quoted)) == 2
+
+
+def test_quote_sent_on_the_older_route_can_be_accepted(office, quoted):
+    """Before orders existed, the route ended after sending, and quotes had no end date."""
+    draft = {**office.progress(quoted)[0]["draft"], "valid_until": None}
+    office.route.update_state(office._place(quoted), {"draft": draft}, as_node="send")
+    office.route.update_state(office._place(quoted), None, as_node="__end__")
+    assert office.progress(quoted)[1] is None
+    assert office.answer(quoted, YES, date.today()) == "waiting for approval"

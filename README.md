@@ -21,6 +21,7 @@ fictional shop that sells furniture to hotels, cafés and offices.
 - Takes in the customer's answer and goes on from there
 - Tries again by itself after an outage, and gives up to a person after six failures
 - Recognises an email that arrives twice
+- Turns a clear "yes" into an order, after a person confirms it
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
@@ -33,6 +34,7 @@ bash scripts/start_sentinel.sh                       # terminal 1: the AI gatewa
 python scripts/setup_database.py                     # terminal 2: load products and prices
 python scripts/quote.py new data/emails/hotel.txt    # a new email arrives
 python scripts/quote.py approve 1001                 # the manager approves the draft
+python scripts/quote.py answer 1001 data/emails/hotel_yes.txt   # the customer says yes
 python scripts/quote.py list                         # all requests
 python scripts/worker.py                             # does all waiting work by itself
 python -m pytest                                     # tests (need PostgreSQL, no AI key)
@@ -46,3 +48,4 @@ python -m pytest                                     # tests (need PostgreSQL, n
 - [Decision 0003](docs/decisions/0003-langgraph-orchestrator.md): LangGraph saves the progress after every step
 - [Decision 0004](docs/decisions/0004-approval-before-sending.md): nothing is sent without a person's approval
 - [Decision 0005](docs/decisions/0005-worker-with-retries.md): a worker repeats failed steps, with PostgreSQL as its queue
+- [Decision 0006](docs/decisions/0006-order-only-after-a-clear-yes.md): only a clear yes becomes an order, and a person confirms it
