@@ -22,6 +22,7 @@ fictional shop that sells furniture to hotels, cafés and offices.
 - Tries again by itself after an outage, and gives up to a person after six failures
 - Recognises an email that arrives twice
 - Turns a clear "yes" into an order, after a person confirms it
+- Lets other teams' agents ask for prices through A2A, with their own key
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
@@ -37,6 +38,9 @@ python scripts/quote.py approve 1001                 # the manager approves the 
 python scripts/quote.py answer 1001 data/emails/hotel_yes.txt   # the customer says yes
 python scripts/quote.py list                         # all requests
 python scripts/worker.py                             # does all waiting work by itself
+python scripts/partners.py create finance            # a key for another team's agent
+python scripts/pricing_agent.py                      # the Pricer's A2A door on port 8100
+python finance/budget_agent.py "What would 12 office chairs cost, in Hamburg by 1 March?" --budget 2500
 python -m pytest                                     # tests (need PostgreSQL, no AI key)
 ```
 
@@ -49,3 +53,4 @@ python -m pytest                                     # tests (need PostgreSQL, n
 - [Decision 0004](docs/decisions/0004-approval-before-sending.md): nothing is sent without a person's approval
 - [Decision 0005](docs/decisions/0005-worker-with-retries.md): a worker repeats failed steps, with PostgreSQL as its queue
 - [Decision 0006](docs/decisions/0006-order-only-after-a-clear-yes.md): only a clear yes becomes an order, and a person confirms it
+- [Decision 0007](docs/decisions/0007-a2a-for-other-teams.md): other teams' agents use the Pricer through A2A
