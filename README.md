@@ -5,7 +5,8 @@ writes the quote, and waits for a person to approve it. Built for OakRoom Furnit
 fictional shop that sells furniture to hotels, cafés and offices.
 
 > In development. Working today: the Reader, which turns an email into a
-> checked list of needs, and the Pricer, which calculates the price from the catalogue.
+> checked list of needs, the Pricer, which calculates the price from the catalogue, and the
+> Orchestrator, which leads them and saves the progress after every step.
 
 ## What works now
 
@@ -14,6 +15,7 @@ fictional shop that sells furniture to hotels, cafés and offices.
 - Removes products whose words are not in the email
 - Calculates discounts, delivery and tax in code, never with an AI
 - Checks stock and the delivery date
+- Continues after a failure from the step that failed, without repeating finished work
 - Hands complaints and suspicious emails to a person
 - Sends every AI call through the [Sentinel gateway](https://github.com/suyogkadam1996/sentinel-llm-gateway)
 
@@ -24,7 +26,8 @@ Open the repository in GitHub Codespaces with a `GROQ_API_KEY` or `GEMINI_API_KE
 ```bash
 bash scripts/start_sentinel.sh                       # terminal 1: the AI gateway
 python scripts/setup_database.py                     # terminal 2: load products and prices
-python scripts/price_email.py data/emails/hotel.txt  # read one email and calculate the price
+python scripts/quote.py new data/emails/hotel.txt    # a new email arrives
+python scripts/quote.py list                         # all requests
 python -m pytest                                     # tests (need PostgreSQL, no AI key)
 ```
 
@@ -33,3 +36,4 @@ python -m pytest                                     # tests (need PostgreSQL, n
 - [Customer brief](docs/customer-brief.md): the problem and how success is measured
 - [Decision 0001](docs/decisions/0001-fixed-route-with-ai-workers.md): a fixed route with one worker per step
 - [Decision 0002](docs/decisions/0002-code-calculates-prices.md): code calculates prices, not an AI
+- [Decision 0003](docs/decisions/0003-langgraph-orchestrator.md): LangGraph saves the progress after every step

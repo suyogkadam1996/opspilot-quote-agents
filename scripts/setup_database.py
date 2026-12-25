@@ -5,6 +5,7 @@
 Run it again after changing a file in data/shop/.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -13,12 +14,14 @@ import psycopg
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from opspilot.catalogue import create_tables, fill_from_files, load_catalogue, open_database  # noqa: E402
+from opspilot.orchestrator import create_progress_tables  # noqa: E402
 
 try:
     with open_database() as conn:
         create_tables(conn)
         fill_from_files(conn)
         shop = load_catalogue(conn)
+    create_progress_tables(os.environ["DATABASE_URL"])
 except KeyError as problem:
     sys.exit(f"{problem} is missing. In a codespace, rebuild the container.")
 except psycopg.OperationalError:

@@ -1,4 +1,4 @@
-"""Read one email and calculate its price: worker 1, then worker 2.
+"""Try the first two workers on one email. Nothing is saved; quote.py does the real work.
 
     python scripts/price_email.py data/emails/hotel.txt
 """
@@ -8,12 +8,11 @@ from datetime import date
 from pathlib import Path
 
 import psycopg
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _show import show_price  # also makes the opspilot folder findable
 
 from opspilot.ai import AIUnavailable, MessageRefused, connect  # noqa: E402
 from opspilot.catalogue import load_catalogue, open_database  # noqa: E402
-from opspilot.pricer import VAT_PERCENT, calculate  # noqa: E402
+from opspilot.pricer import calculate  # noqa: E402
 from opspilot.reader import read_email  # noqa: E402
 
 if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
@@ -38,25 +37,5 @@ except AIUnavailable as problem:
     sys.exit(f"The Reader can't work now. {problem}")
 price = calculate(reading, catalogue, today)
 
-
-def row(text: str, amount) -> None:
-    print(f"{text:<52}{amount:>12,.2f} EUR")
-
-
-needs = reading.needs
-print(f"\nCustomer: {needs.contact_name or '?'}, {needs.company or '?'}\n")
-for line in price.lines:
-    discount = f" (-{line.discount_percent.normalize():f}%)" if line.discount_percent else ""
-    row(f"{line.quantity} x {line.product.name} at {line.product.price}{discount}", line.total)
-if price.next_step == "write the quote":
-    row(f"Delivery to {needs.delivery_town}", price.delivery)
-    row("Without tax", price.net)
-    row(f"VAT {VAT_PERCENT}%", price.vat)
-    row("TOTAL", price.total)
-elif price.lines:
-    print("No total yet: something is still open.")
-print()
-for title, texts in [("Ask", price.questions), ("Problem", price.problems), ("Note", price.notes)]:
-    for text in texts:
-        print(f"{title + ':':<10}{text}")
+show_price(reading.needs, price)
 print(f"\nNext step: {price.next_step}")
