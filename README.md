@@ -61,6 +61,7 @@ python -m pytest                                     # tests (need PostgreSQL, n
 
 ## Documents
 
+- [Development](docs/development.md): set-up, all commands, and how to put the app online
 - [Customer brief](docs/customer-brief.md): the problem and how success is measured
 - [Decision 0001](docs/decisions/0001-fixed-route-with-ai-workers.md): a fixed route with one worker per step
 - [Decision 0002](docs/decisions/0002-code-calculates-prices.md): code calculates prices, not an AI

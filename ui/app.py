@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+import psycopg
 import streamlit as st
 from dotenv import load_dotenv
 
@@ -32,7 +33,15 @@ from finance.budget_agent import as_table, judge  # noqa: E402
 from opspilot.ai import AIUnavailable  # noqa: E402
 from opspilot.book import Busy  # noqa: E402
 from opspilot.catalogue import open_database  # noqa: E402
-from opspilot.demo import ACCOUNTS, PASSWORD, arrive, example, prepare  # noqa: E402
+from opspilot.demo import (  # noqa: E402
+    ACCOUNTS,
+    PASSWORD,
+    arrive,
+    example,
+    forget_old_visits,
+    prepare,
+)
+from opspilot.gateway import Gateway, direct_address  # noqa: E402
 from opspilot.orchestrator import (  # noqa: E402
     APPROVAL,
     CUSTOMER,
@@ -44,6 +53,7 @@ from opspilot.orchestrator import (  # noqa: E402
     open_orchestrator,
     real_workers,
 )
+from opspilot.setup import prepare_database  # noqa: E402
 from opspilot.users import sign_in  # noqa: E402
 from ui.finance_line import FinanceLine  # noqa: E402
 
@@ -68,7 +78,17 @@ QUOTE_REPLIES = [
     ("🤔 Yes, but…", "Yes, that looks good! But could you do 15% off?"),
     ("👎 No", "Thank you, but we have decided to go with another supplier."),
 ]
-DATABASE = os.environ.get("DATABASE_URL", "")
+DATABASE = direct_address(os.environ.get("DATABASE_URL", ""))
+if DATABASE:
+    os.environ["DATABASE_URL"] = DATABASE
+
+
+@st.cache_resource(show_spinner="Waking up. This takes about a minute after a long sleep...")
+def start_up() -> Gateway | None:
+    """Runs once, when the app starts. In a codespace, Sentinel already runs in its own terminal."""
+    prepare_database(DATABASE, demo=True)
+    forget_old_visits(DATABASE)
+    return None if os.environ.get("SENTINEL_URL") else Gateway(DATABASE)
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +419,17 @@ def main():
     if not DATABASE:
         st.error("DATABASE_URL is not set.")
         return
+    try:
+        gateway = start_up()
+    except (psycopg.OperationalError, psycopg.ProgrammingError):
+        # Without the technical text: it could contain the address.
+        st.error("Can't reach the database. Please check DATABASE_URL in the app's secrets.")
+        return
+    except RuntimeError as problem:  # Sentinel could not start; its messages contain no secrets
+        st.error(f"{problem} Please reload the page in a minute.")
+        return
+    if gateway:
+        gateway.ensure()
     user = st.session_state.get("user")
     if user is None:
         sign_in_page()

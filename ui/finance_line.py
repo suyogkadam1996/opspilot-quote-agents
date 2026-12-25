@@ -9,9 +9,9 @@ import asyncio
 import threading
 
 import httpx
+import psycopg
 
 from finance.budget_agent import find_agent, send
-from opspilot.catalogue import open_database
 from opspilot.partners import create_partner
 from opspilot.pricing_agent import create_app
 
@@ -23,7 +23,7 @@ class FinanceLine:
         # A2A code is asynchronous and Streamlit is not, so it gets its own thread.
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
-        with open_database() as conn:
+        with psycopg.connect(database_url) as conn:
             self._key = create_partner(conn, "web-demo-finance")  # lives only in this program
         self._app = create_app(database_url, ADDRESS)
         self.card, self._client = self._run(self._connect())

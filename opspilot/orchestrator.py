@@ -335,6 +335,12 @@ class Orchestrator:
             return self._go(number, Command(
                 resume={"decision": decision, "by": by, "comment": comment}))
 
+    def forget(self, number: int):
+        """Delete a request with its saved progress."""
+        with self.book.reserved(number):
+            self.route.checkpointer.delete_thread(f"request-{number}")
+            self.book.delete(number)
+
     def progress(self, number: int) -> tuple[State, str | None]:
         """The saved folder, and the step that comes next (None = finished)."""
         saved = self.route.get_state(self._place(number))

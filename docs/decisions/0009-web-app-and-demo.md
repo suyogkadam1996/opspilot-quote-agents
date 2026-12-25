@@ -20,6 +20,9 @@ one small free AI allowance.
    hosting starts only one program.
 6. Text from customers and visitors is always shown as plain text, never as formatting or links.
 7. At most 20 AI actions per visit.
+8. Online, the app starts Sentinel as a second program on the same computer, from one exact version of
+   its repository, with its own database on the same server. So every AI call is still protected,
+   although free hosting starts only one program.
 
 ## Consequences
 
@@ -32,4 +35,4 @@ one small free AI allowance.
 - The limit per visit can be avoided by reloading. Sentinel's daily budget is the real limit.
 - The demo passwords are public. A real installation needs its own accounts or the company's
   single sign-on.
-- Old visits stay in the database until somebody deletes them.
+- Visits are deleted a week after the last click, but only when the app starts.

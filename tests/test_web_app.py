@@ -51,6 +51,7 @@ def demo(database, database_url, monkeypatch):
         save_user(database, user, PASSWORD)
     database.commit()
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("SENTINEL_URL", "http://not-used.example")  # so the app does not start its own
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=pretend_ai)))
     monkeypatch.setattr("opspilot.orchestrator.connect", lambda: client)
     monkeypatch.setattr("opspilot.pricing_agent.connect", lambda: client)

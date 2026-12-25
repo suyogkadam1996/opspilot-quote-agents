@@ -62,6 +62,13 @@ class Book:
         return self.conn.execute(
             "SELECT * FROM requests WHERE visitor = %s ORDER BY id DESC", (visitor,)).fetchall()
 
+    def delete(self, number: int):
+        """Remove a request and everything that belongs to it, or nothing."""
+        with self.conn.transaction():
+            for table in ("order_lines", "orders", "outbox", "decisions", "answers"):
+                self.conn.execute(f"DELETE FROM {table} WHERE request_id = %s", (number,))
+            self.conn.execute("DELETE FROM requests WHERE id = %s", (number,))
+
     def note(self, number: int, status: str, problem: str | None = None):
         """The work went well up to here, so the failures are forgotten."""
         self.conn.execute(

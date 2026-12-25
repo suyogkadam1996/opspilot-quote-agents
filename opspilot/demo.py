@@ -5,7 +5,9 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
-from .catalogue import PROJECT, load_catalogue, open_database
+import psycopg
+
+from .catalogue import PROJECT, load_catalogue
 from .orchestrator import Orchestrator, Workers, open_orchestrator
 from .pricer import calculate
 from .reader import Item, Needs, check
@@ -55,7 +57,7 @@ def prepare(database_url: str, visitor: str) -> int:
                         quote="16 black office chairs")]), text, today)
 
     def price(reading):
-        with open_database() as conn:
+        with psycopg.connect(database_url) as conn:
             return calculate(reading, load_catalogue(conn), today)
 
     letter = json.dumps({"opening": "Thank you for your request. Two new meeting rooms sound like a great project.",
@@ -71,6 +73,17 @@ def prepare(database_url: str, visitor: str) -> int:
         number = arrive(office, email, visitor)
         office.run(number)
         return number
+
+
+def forget_old_visits(database_url: str, days: int = 7) -> int:
+    """Delete what visitors typed, a week after their last click. Returns how many requests."""
+    with open_orchestrator(database_url) as office:
+        old = [row["id"] for row in office.book.conn.execute(
+            "SELECT id FROM requests WHERE visitor IS NOT NULL"
+            " AND updated_at < now() - make_interval(days => %s)", (days,))]
+        for number in old:
+            office.forget(number)
+    return len(old)
 
 
 def arrive(office: Orchestrator, email: str, visitor: str) -> int:
