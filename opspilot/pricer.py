@@ -158,7 +158,9 @@ def _type_of(text: str, types: set[str]) -> str | None:
 
 
 def _tags(text: str, all_tags: set[str]) -> set[str]:
-    return {SAME_TAG.get(word, word) for word in _words(text)} & all_tags
+    words = _words(text)
+    words += [part for word in words if "-" in word for part in word.split("-")]  # height-adjustable
+    return {SAME_TAG.get(word, word) for word in words} & all_tags
 
 
 def _unknown_words(text: str | None, product: Product, all_tags: set[str]) -> list[str]:

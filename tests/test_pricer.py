@@ -59,6 +59,7 @@ def test_half_a_cent_goes_up():
     ("Couch", "leather", "SF-102"),
     ("desk chair", "office", "CH-201"),
     ("standing desks", None, "DK-102"),
+    ("desk", "height-adjustable", "DK-102"),
     ("bookshelves", None, "SH-101"),
 ])
 def test_finds_the_right_product(catalogue, product, details, sku):

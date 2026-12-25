@@ -41,6 +41,7 @@ python scripts/worker.py                             # does all waiting work by 
 python scripts/partners.py create finance            # a key for another team's agent
 python scripts/pricing_agent.py                      # the Pricer's A2A door on port 8100
 python finance/budget_agent.py "What would 12 office chairs cost, in Hamburg by 1 March?" --budget 2500
+python scripts/exam.py                               # measure how often it is right (10 minutes)
 python -m pytest                                     # tests (need PostgreSQL, no AI key)
 ```
 
@@ -54,3 +55,4 @@ python -m pytest                                     # tests (need PostgreSQL, n
 - [Decision 0005](docs/decisions/0005-worker-with-retries.md): a worker repeats failed steps, with PostgreSQL as its queue
 - [Decision 0006](docs/decisions/0006-order-only-after-a-clear-yes.md): only a clear yes becomes an order, and a person confirms it
 - [Decision 0007](docs/decisions/0007-a2a-for-other-teams.md): other teams' agents use the Pricer through A2A
+- [Decision 0008](docs/decisions/0008-exam.md): an exam with unseen emails, marked by code
