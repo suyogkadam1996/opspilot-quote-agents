@@ -27,7 +27,8 @@ class Book:
     def __init__(self, conn: psycopg.Connection):
         self.conn = conn
 
-    def add(self, email: str, received_on: date, message_id: str | None = None) -> tuple[int, bool]:
+    def add(self, email: str, received_on: date, message_id: str | None = None,
+            visitor: str | None = None) -> tuple[int, bool]:
         """Write a new email down. Returns its number, and False if we already had this email.
 
         Every email normally carries its own Message-ID. Without one, the same text on the same
@@ -37,10 +38,10 @@ class Book:
         key = message_id or headers["message-id"] or f"{received_on} {email}"
         fingerprint = hashlib.sha256(str(key).strip().encode()).hexdigest()
         new = self.conn.execute(
-            "INSERT INTO requests (sender, subject, email, received_on, fingerprint)"
-            " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
+            "INSERT INTO requests (sender, subject, email, received_on, fingerprint, visitor)"
+            " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (fingerprint) DO NOTHING RETURNING id",
             (str(headers["from"] or "unknown"), str(headers["subject"] or "no subject"),
-             email, received_on, fingerprint)).fetchone()
+             email, received_on, fingerprint, visitor)).fetchone()
         if new:
             return new["id"], True
         old = self.conn.execute(
@@ -55,6 +56,11 @@ class Book:
 
     def all(self) -> list[dict]:
         return self.conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
+
+    def of_visitor(self, visitor: str) -> list[dict]:
+        """Newest first."""
+        return self.conn.execute(
+            "SELECT * FROM requests WHERE visitor = %s ORDER BY id DESC", (visitor,)).fetchall()
 
     def note(self, number: int, status: str, problem: str | None = None):
         """The work went well up to here, so the failures are forgotten."""

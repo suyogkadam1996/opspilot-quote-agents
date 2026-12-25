@@ -20,23 +20,34 @@ from a2a.helpers import get_data_parts, get_message_text, new_message, new_text_
 from a2a.types import Role, SendMessageRequest, TaskState
 
 
+async def find_agent(http: httpx.AsyncClient, url: str, key: str):
+    """Read the agent card and get ready to talk. Returns the card and a connection."""
+    card = await A2ACardResolver(http, url).get_agent_card()
+    # Never send our key to another address than the one we were told to trust.
+    if any(urlsplit(i.url)[:2] != urlsplit(url)[:2] for i in card.supported_interfaces):
+        raise RuntimeError("The agent card points to another website. Not asking.")
+    http.headers["Authorization"] = f"Bearer {key}"
+    return card, await create_client(card, ClientConfig(httpx_client=http, streaming=False))
+
+
+async def send(client, text: str, task=None):
+    """Send one sentence, as a new task or as the answer in a task that waits for us."""
+    message = new_message([new_text_part(text)], role=Role.ROLE_USER,
+                          task_id=task and task.id, context_id=task and task.context_id)
+    async for event in client.send_message(SendMessageRequest(message=message)):
+        task = event.task
+    return task
+
+
 async def ask_for_price(url: str, key: str, question: str, ask_person, http=None, say=print) -> dict:
     """Ask the pricing agent, answer its questions, and return the price as data."""
     async with http or httpx.AsyncClient(timeout=90) as http:
-        card = await A2ACardResolver(http, url).get_agent_card()
+        card, client = await find_agent(http, url, key)
         say(f"Found:    {card.name}, which can: {', '.join(s.name for s in card.skills)}")
-        # Never send our key to another address than the one we were told to trust.
-        if any(urlsplit(i.url)[:2] != urlsplit(url)[:2] for i in card.supported_interfaces):
-            raise RuntimeError("The agent card points to another website. Not asking.")
-        http.headers["Authorization"] = f"Bearer {key}"
-        client = await create_client(card, ClientConfig(httpx_client=http, streaming=False))
         text, task = question, None
         while True:
             say(f"Finance:  {text}")
-            message = new_message([new_text_part(text)], role=Role.ROLE_USER,
-                                  task_id=task and task.id, context_id=task and task.context_id)
-            async for event in client.send_message(SendMessageRequest(message=message)):
-                task = event.task
+            task = await send(client, text, task)
             reply = get_message_text(task.status.message)
             if task.status.state == TaskState.TASK_STATE_COMPLETED:
                 return get_data_parts(task.artifacts[0].parts)[0]

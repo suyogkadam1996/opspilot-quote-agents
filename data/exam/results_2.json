@@ -1,0 +1,22 @@
+{
+ "fingerprint": "d134b78c35b14065",
+ "emails": {},
+ "replies": {
+  "2_accept_1": "accept",
+  "2_accept_2": "accept",
+  "2_accept_3": "accept",
+  "2_accept_4": "accept",
+  "2_accept_5": "accept",
+  "2_decline_1": "decline",
+  "2_decline_2": "decline",
+  "2_decline_3": "decline",
+  "2_other_1": "other",
+  "2_other_2": "other",
+  "2_other_3": "other",
+  "2_other_4": "other",
+  "2_other_5": "other",
+  "2_other_6": "other",
+  "2_other_7": "other",
+  "2_other_8": "other"
+ }
+}

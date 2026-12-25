@@ -4,10 +4,11 @@
   "dockerComposeFile": "docker-compose.yml",
   "service": "app",
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
-  "forwardPorts": [8000, 8100],
+  "forwardPorts": [8000, 8100, 8501],
   "portsAttributes": {
     "8000": { "label": "Sentinel (AI gateway)", "onAutoForward": "silent" },
-    "8100": { "label": "Pricing agent (A2A)", "onAutoForward": "silent" }
+    "8100": { "label": "Pricing agent (A2A)", "onAutoForward": "silent" },
+    "8501": { "label": "OpsPilot web app", "onAutoForward": "openBrowser" }
   },
   "postCreateCommand": "pip install -r requirements.txt",
   "customizations": {

@@ -35,7 +35,7 @@ Measured with a real AI on 32 emails and 14 replies written before the first run
 | Details read correctly | 98% (129 of 132) | at least 95% |
 | Missing details noticed | 8 of 8 | at least 95% |
 | Wrong quotes on the manager's desk | 0 | 0 |
-| Replies wrongly taken as an order | 1 of 14, fixed since | 0 |
+| Replies wrongly taken as an order | 1 of 14 in the first run; 0 of 16 new replies after a fix | 0 |
 
 The mistakes and what we did about them: [Decision 0008](docs/decisions/0008-exam.md).
 
@@ -45,7 +45,8 @@ Open the repository in GitHub Codespaces with a `GROQ_API_KEY` or `GEMINI_API_KE
 
 ```bash
 bash scripts/start_sentinel.sh                       # terminal 1: the AI gateway
-python scripts/setup_database.py                     # terminal 2: load products and prices
+python scripts/setup_database.py --demo              # terminal 2: products, prices, demo accounts
+streamlit run ui/app.py                              # the web app on port 8501
 python scripts/quote.py new data/emails/hotel.txt    # a new email arrives
 python scripts/quote.py approve 1001                 # the manager approves the draft
 python scripts/quote.py answer 1001 data/emails/hotel_yes.txt   # the customer says yes
@@ -69,3 +70,4 @@ python -m pytest                                     # tests (need PostgreSQL, n
 - [Decision 0006](docs/decisions/0006-order-only-after-a-clear-yes.md): only a clear yes becomes an order, and a person confirms it
 - [Decision 0007](docs/decisions/0007-a2a-for-other-teams.md): other teams' agents use the Pricer through A2A
 - [Decision 0008](docs/decisions/0008-exam.md): an exam with unseen emails, marked by code
+- [Decision 0009](docs/decisions/0009-web-app-and-demo.md): the web app, and one private office per visitor

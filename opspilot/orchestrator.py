@@ -261,9 +261,10 @@ class Orchestrator:
         self.book = Book(conn)
         self.route = build_route(workers, self.book, saver)
 
-    def receive(self, email: str, received_on: date, message_id: str | None = None) -> tuple[int, bool]:
+    def receive(self, email: str, received_on: date, message_id: str | None = None,
+                visitor: str | None = None) -> tuple[int, bool]:
         """Write the email down first. Returns its number, and False if it is already here."""
-        return self.book.add(email, received_on, message_id)
+        return self.book.add(email, received_on, message_id, visitor)
 
     def work(self) -> Iterator[tuple[int, str]]:
         """Do everything that is due now. A program calls this again and again."""
